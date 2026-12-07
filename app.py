@@ -4,72 +4,99 @@ import pandas as pd
 import numpy as np
 from datetime import datetime
 
-# إعدادات الصفحة لتظهر كتطبيق جوال أنيق
-st.set_page_config(page_title="صائد الأوبشن الذكي AI", page_icon="📈", layout="centered")
+st.set_page_config(page_title="صائد الأوبشن الذكي AI Pro", page_icon="🎯", layout="centered")
 
-# تنسيق عربي وواجهة داكنة احترافية
 st.markdown("""
     <style>
     .main { direction: rtl; text-align: right; }
     div.stButton > button {
         width: 100%; background-color: #00C853; color: white;
         font-size: 20px; font-weight: bold; border-radius: 12px; padding: 14px;
+        border: none;
     }
     .card-call {
         background-color: #0d2b1d; border-right: 6px solid #00E676;
-        padding: 15px; border-radius: 10px; margin-bottom: 15px; color: white;
+        padding: 16px; border-radius: 12px; margin-bottom: 16px; color: white;
     }
     .card-put {
         background-color: #2b0d11; border-right: 6px solid #FF1744;
-        padding: 15px; border-radius: 10px; margin-bottom: 15px; color: white;
+        padding: 16px; border-radius: 12px; margin-bottom: 16px; color: white;
+    }
+    .badge {
+        background-color: rgba(255,255,255,0.15); padding: 3px 8px;
+        border-radius: 6px; font-size: 13px; margin-left: 5px;
     }
     </style>
 """, unsafe_allow_html=True)
 
-st.title("🤖 صائد عقود الأوبشن الذكي")
-st.caption("ماسح آلي يحلل الزخم والسيولة لاقتناص أفضل عقود Call و Put")
+st.title("🎯 صائد الأوبشن الذكي Pro")
+st.caption("تحليل آلي للاتجاه والسيولة مع إدارة رأس المال وأهداف الخروج")
 
-# إعدادات المستخدم السهلة في الواجهة
-with st.expander("⚙️ ضبط الفلاتر وقائمة الأسهم (اضغط للتعديل)", expanded=False):
-    tickers_input = st.text_input("قائمة الأسهم (افصل بينها بفاصلة):", "NVDA, TSLA, AAPL, AMD, META, MSFT, AMZN, SPY, QQQ")
-    style = st.selectbox("نوع المضاربة (مدة العقد):", [
-        "متوازن (من 10 إلى 30 يوم - الأفضل والأكثر أماناً)",
-        "مضاربة سريعة (من 3 إلى 9 أيام - مخاطرة عالية)"
-    ])
-    max_price = st.number_input("أقصى سعر للعقد الواحد بالدولار ($):", min_value=50, max_value=5000, value=600)
+with st.expander("⚙️ إعدادات المحفظة والفلاتر (اضغط للتعديل)", expanded=True):
+    col1, col2 = st.columns(2)
+    with col1:
+        budget = st.number_input("ميزانيتك للصفقة ($):", min_value=100, max_value=50000, value=1000, step=100)
+        style = st.selectbox("مدة العقد (DTE):", [
+            "متوازن (7 إلى 35 يوم - الأفضل)",
+            "مضاربة سريعة (2 إلى 7 أيام)"
+        ])
+    with col2:
+        mode = st.selectbox("وضع الفحص:", [
+            "مرن (يعمل 24 ساعة حتى قبل الافتتاح)",
+            "صارم (وقت تداول السوق الأمريكي فقط)"
+        ])
+        list_choice = st.selectbox("قائمة الأسهم:", [
+            "أسهم تقنية قيادية (نقية)",
+            "السوق العام (شامل المؤشرات)",
+            "قائمة مخصصة (أكتبها بنفسي)"
+        ])
 
-min_dte, max_dte = (10, 30) if "متوازن" in style else (3, 9)
+    if list_choice == "أسهم تقنية قيادية (نقية)":
+        tickers_input = "NVDA, AAPL, MSFT, AMD, AVGO, CRM, ADBE, QCOM, MU, ORCL"
+    elif list_choice == "السوق العام (شامل المؤشرات)":
+        tickers_input = "NVDA, TSLA, AAPL, AMD, META, MSFT, AMZN, SPY, QQQ"
+    else:
+        tickers_input = st.text_input("اكتب رموز الأسهم مفصولة بفاصلة:", "NVDA, AAPL, TSLA, AMD")
+
+min_dte, max_dte = (7, 35) if "متوازن" in style else (2, 7)
 
 def analyze_stock(symbol):
     ticker = yf.Ticker(symbol.strip().upper())
     hist = ticker.history(period="1mo")
-    if len(hist) < 20:
+    if len(hist) < 15:
         return None
 
     close = hist['Close']
     current_price = close.iloc[-1]
 
-    # 1. حساب مؤشر RSI
+    # حساب المؤشرات الفنية
     delta = close.diff()
     gain = delta.where(delta > 0, 0).rolling(14).mean().iloc[-1]
     loss = (-delta.where(delta < 0, 0)).rolling(14).mean().iloc[-1]
     rsi = 100 - (100 / (1 + (gain / loss))) if loss != 0 else 50
 
-    # 2. حساب المتوسطات المتحركة (EMA 9 و EMA 20) لتأكيد الاتجاه
     ema9 = close.ewm(span=9, adjust=False).mean().iloc[-1]
     ema20 = close.ewm(span=20, adjust=False).mean().iloc[-1]
 
-    # منطق القرار الذكي
-    if rsi > 56 and current_price > ema9 > ema20:
-        signal = "CALL"
-        reason = f"اتجاه صاعد قوي (RSI: {rsi:.1f} | السعر فوق المتوسطات)"
-    elif rsi < 44 and current_price < ema9 < ema20:
-        signal = "PUT"
-        reason = f"اتجاه هابط قوي (RSI: {rsi:.1f} | السعر تحت المتوسطات)"
+    score = 50
+    if "صارم" in mode:
+        if rsi > 55 and current_price > ema9 > ema20:
+            signal, reason = "CALL", f"اتجاه صاعد مؤكد (RSI: {rsi:.1f})"
+            score += 25
+        elif rsi < 45 and current_price < ema9 < ema20:
+            signal, reason = "PUT", f"اتجاه هابط مؤكد (RSI: {rsi:.1f})"
+            score += 25
+        else:
+            return None
     else:
-        return None
+        if current_price >= ema9 or rsi >= 50:
+            signal, reason = "CALL", f"ميل صاعد (RSI: {rsi:.1f} | فوق متوسط 9)"
+            score += 15 if current_price > ema20 else 5
+        else:
+            signal, reason = "PUT", f"ميل هابط (RSI: {rsi:.1f} | تحت متوسط 9)"
+            score += 15 if current_price < ema20 else 5
 
-    # 3. البحث عن أفضل تاريخ انتهاء
+    # اختيار تاريخ الانتهاء
     today = datetime.now()
     valid_exps = []
     for exp in ticker.options:
@@ -84,22 +111,42 @@ def analyze_stock(symbol):
     chain = ticker.option_chain(chosen_exp)
     df = chain.calls if signal == "CALL" else chain.puts
 
-    # فلترة السيولة والميزانية
-    df = df[(df['volume'] >= 50) & (df['openInterest'] >= 100)].copy()
-    df['contract_cost'] = df['lastPrice'] * 100
-    df = df[df['contract_cost'] <= max_price]
+    df = df[df['openInterest'] >= 50].copy()
+    if "صارم" in mode:
+        df = df[df['volume'] >= 50]
+
+    # حساب السعر الفعلي للعقد (متوسط العرض والطلب أو آخر سعر)
+    df['mid_price'] = np.where((df['bid'] > 0) & (df['ask'] > 0), (df['bid'] + df['ask']) / 2, df['lastPrice'])
+    df['contract_cost'] = df['mid_price'] * 100
+    df = df[(df['contract_cost'] > 15) & (df['contract_cost'] <= budget)]
 
     if signal == "CALL":
-        df = df[(df['strike'] >= current_price * 0.99) & (df['strike'] <= current_price * 1.04)]
+        df = df[(df['strike'] >= current_price * 0.98) & (df['strike'] <= current_price * 1.05)]
     else:
-        df = df[(df['strike'] <= current_price * 1.01) & (df['strike'] >= current_price * 0.96)]
+        df = df[(df['strike'] <= current_price * 1.02) & (df['strike'] >= current_price * 0.95)]
 
     if df.empty:
         return None
 
-    # اختيار العقد الأعلى سيولة وزخم
-    df['score'] = (df['volume'] / (df['openInterest'] + 1)) * df['volume']
-    best = df.sort_values(by='score', ascending=False).iloc[0]
+    df['liquidity'] = df['openInterest'] + (df['volume'].fillna(0) * 2)
+    best = df.sort_values(by='liquidity', ascending=False).iloc[0]
+
+    # تقييم جودة السبريد (الفرق بين العرض والطلب)
+    spread = best['ask'] - best['bid'] if (best['ask'] > 0 and best['bid'] > 0) else 0
+    if spread <= 0.15:
+        spread_status = "ممتازة (سبريد ضيق)"
+        score += 15
+    elif spread <= 0.40:
+        spread_status = "جيدة"
+        score += 5
+    else:
+        spread_status = "انتبه: سبريد واسع"
+        score -= 10
+
+    qty = int(budget // best['contract_cost'])
+    tp1 = round(best['mid_price'] * 1.25, 2)
+    tp2 = round(best['mid_price'] * 1.50, 2)
+    sl = round(best['mid_price'] * 0.80, 2)
 
     return {
         "symbol": symbol.strip().upper(),
@@ -108,47 +155,53 @@ def analyze_stock(symbol):
         "strike": best['strike'],
         "exp": chosen_exp,
         "dte": dte,
+        "contract_price": round(best['mid_price'], 2),
         "cost": round(best['contract_cost'], 2),
+        "qty": qty,
+        "tp1": tp1,
+        "tp2": tp2,
+        "sl": sl,
+        "spread_status": spread_status,
         "iv": round(best['impliedVolatility'] * 100, 1),
-        "vol": int(best['volume']),
+        "oi": int(best['openInterest']),
+        "score": min(score, 98),
         "reason": reason
     }
 
-# زر التشغيل الرئيسي
 if st.button("🚀 افحص السوق وأعطني أفضل العقود الآن"):
     symbols = [s for s in tickers_input.split(",") if s.strip()]
-    found = 0
+    results = []
     progress = st.progress(0)
 
     for idx, sym in enumerate(symbols):
         try:
             res = analyze_stock(sym)
             if res:
-                found += 1
-                if res['signal'] == "CALL":
-                    st.markdown(f"""
-                    <div class="card-call">
-                        <h3>🟢 {res['symbol']} — ادخل عقد CALL (صعود)</h3>
-                        <p><b>سعر السهم الحالي:</b> ${res['price']}</p>
-                        <p><b>سعر التنفيذ (Strike):</b> ${res['strike']} | <b>المدة:</b> {res['dte']} يوم ({res['exp']})</p>
-                        <p><b>تكلفة العقد الواحد:</b> ${res['cost']} | <b>التقلب الضمني (IV):</b> {res['iv']}%</p>
-                        <small>💡 السبب الفني: {res['reason']}</small>
-                    </div>
-                    """, unsafe_allow_html=True)
-                else:
-                    st.markdown(f"""
-                    <div class="card-put">
-                        <h3>🔴 {res['symbol']} — ادخل عقد PUT (هبوط)</h3>
-                        <p><b>سعر السهم الحالي:</b> ${res['price']}</p>
-                        <p><b>سعر التنفيذ (Strike):</b> ${res['strike']} | <b>المدة:</b> {res['dte']} يوم ({res['exp']})</p>
-                        <p><b>تكلفة العقد الواحد:</b> ${res['cost']} | <b>التقلب الضمني (IV):</b> {res['iv']}%</p>
-                        <small>💡 السبب الفني: {res['reason']}</small>
-                    </div>
-                    """, unsafe_allow_html=True)
+                results.append(res)
         except Exception:
             pass
         progress.progress((idx + 1) / len(symbols))
 
-    if found == 0:
-        st.warning("⚠️ السوق حالياً في مسار عرضي أو لا توجد عقود تطابق شروط السيولة والميزانية. جرب توسيع الفلاتر أو إضافة أسهم أخرى.")
+    # ترتيب النتائج من الأعلى تقييماً للأقل
+    results = sorted(results, key=lambda x: x['score'], reverse=True)
 
+    if results:
+        st.success(f"تم العثور على {len(results)} فرص مطابقة لميزانيتك (${budget}):")
+        for res in results:
+            card_class = "card-call" if res['signal'] == "CALL" else "card-put"
+            icon = "🟢" if res['signal'] == "CALL" else "🔴"
+            label = "CALL (صعود)" if res['signal'] == "CALL" else "PUT (هبوط)"
+            st.markdown(f"""
+            <div class="{card_class}">
+                <h3>{icon} {res['symbol']} — ادخل عقد {label} <span class="badge">تقييم القوة: {res['score']}/100</span></h3>
+                <p><b>سعر السهم:</b> ${res['price']} | <b>سعر التنفيذ (Strike):</b> ${res['strike']}</p>
+                <p><b>المدة:</b> {res['dte']} يوم ({res['exp']}) | <b>السيولة:</b> {res['spread_status']}</p>
+                <hr style="border-color: rgba(255,255,255,0.1);">
+                <p>💰 <b>سعر العقد:</b> ${res['contract_price']} (التكلفة: ${res['cost']}) ⬅️ <b>اشترِ {res['qty']} عقد</b></p>
+                <p>🎯 <b>أهداف البيع:</b> هدف أول <b>${res['tp1']}</b> (+25%) | هدف ثاني <b>${res['tp2']}</b> (+50%)</p>
+                <p>🛑 <b>وقف الخسارة:</b> بيع فوري إذا نزل العقد إلى <b>${res['sl']}</b> (-20%)</p>
+                <small>💡 التحليل: {res['reason']} | عقود مفتوحة (OI): {res['oi']} | التقلب IV: {res['iv']}%</small>
+            </div>
+            """, unsafe_allow_html=True)
+    else:
+        st.warning("⚠️ لا توجد عقود تطابق ميزانيتك الحالية. جرب زيادة الميزانية من الإعدادات بالأعلى.")
