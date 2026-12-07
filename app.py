@@ -13,50 +13,6 @@ st.set_page_config(
     initial_sidebar_state="collapsed"
 )
 
-st.markdown("""
-    <style>
-    .stApp { background-color: #0B0F17; color: #FFFFFF; }
-    .block-container { padding-top: 1.2rem; padding-bottom: 2rem; padding-left: 0.8rem; padding-right: 0.8rem; }
-    .stButton>button {
-        width: 100%; border-radius: 12px; height: 3.2em; font-weight: bold; font-size: 16px;
-        background: linear-gradient(90deg, #00C076 0%, #00995E 100%); color: white; border: none;
-    }
-    .sahm-header {
-        background: linear-gradient(135deg, #121824 0%, #192233 100%);
-        padding: 15px; border-radius: 15px; border-bottom: 3px solid #00C076;
-        margin-bottom: 15px; text-align: center;
-    }
-    .golden-card {
-        background: linear-gradient(145deg, #1A2234 0%, #131926 100%);
-        border-radius: 16px; padding: 16px; margin-bottom: 14px;
-        border: 1px solid #F0B90B; border-right: 6px solid #00C076;
-        box-shadow: 0 4px 15px rgba(240, 185, 11, 0.15);
-    }
-    .golden-card.put { border-right-color: #F6465D; }
-    .scanner-row {
-        background-color: #141A26; border-radius: 12px; padding: 12px;
-        margin-bottom: 10px; border-right: 4px solid #334155;
-    }
-    .win-badge {
-        background-color: #00C076; color: #FFFFFF; padding: 4px 12px;
-        border-radius: 20px; font-weight: bold; font-size: 13px;
-    }
-    .gold-badge {
-        background-color: #F0B90B; color: #0B0F17; padding: 4px 10px;
-        border-radius: 20px; font-weight: bold; font-size: 12px; margin-left: 5px;
-    }
-    .info-pill {
-        background-color: #1E2638; padding: 5px 10px; border-radius: 8px;
-        font-size: 13px; margin-left: 4px; margin-top: 6px; display: inline-block; color: #EAECEF;
-    }
-    .sahm-link-btn {
-        display: block; text-align: center; background-color: #1E293B;
-        color: #00C076 !important; border: 1px solid #00C076; padding: 10px;
-        border-radius: 10px; text-decoration: none; font-weight: bold; margin-top: 10px;
-    }
-    </style>
-""", unsafe_allow_html=True)
-
 @st.cache_data(ttl=86400)
 def load_all_us_stocks():
     fallback = [
@@ -74,7 +30,7 @@ def load_all_us_stocks():
         "CRM - Salesforce Inc", "ORCL - Oracle Corp", "SNOW - Snowflake Inc"
     ]
     try:
-        headers = {'User-Agent': 'SahmOptionsApp/2.0 (contact@example.com)'}
+        headers = {"User-Agent": "SahmOptionsApp/2.0 (contact@example.com)"}
         r = requests.get("https://sec.gov", headers=headers, timeout=8)
         if r.status_code == 200:
             data = r.json()
@@ -103,29 +59,29 @@ def analyze_stock(ticker):
         if df.empty or len(df) < 25:
             return None
 
-        df['EMA9'] = df['Close'].ewm(span=9, adjust=False).mean()
-        df['EMA21'] = df['Close'].ewm(span=21, adjust=False).mean()
+        df["EMA9"] = df["Close"].ewm(span=9, adjust=False).mean()
+        df["EMA21"] = df["Close"].ewm(span=21, adjust=False).mean()
 
-        delta = df['Close'].diff()
+        delta = df["Close"].diff()
         gain = (delta.where(delta > 0, 0)).rolling(window=14).mean()
         loss = (-delta.where(delta < 0, 0)).rolling(window=14).mean()
         rs = gain / loss
-        df['RSI'] = 100 - (100 / (1 + rs))
+        df["RSI"] = 100 - (100 / (1 + rs))
 
-        low_14 = df['Low'].rolling(window=14).min()
-        high_14 = df['High'].rolling(window=14).max()
-        df['%K'] = 100 * ((df['Close'] - low_14) / (high_14 - low_14))
-        df['%D'] = df['%K'].rolling(window=3).mean()
+        low_14 = df["Low"].rolling(window=14).min()
+        high_14 = df["High"].rolling(window=14).max()
+        df["%K"] = 100 * ((df["Close"] - low_14) / (high_14 - low_14))
+        df["%D"] = df["%K"].rolling(window=3).mean()
 
         latest = df.iloc[-1]
         prev = df.iloc[-2]
-        price = round(latest['Close'], 2)
-        change_pct = round(((latest['Close'] - prev['Close']) / prev['Close']) * 100, 2)
-        ema9 = latest['EMA9']
-        ema21 = latest['EMA21']
-        rsi = round(latest['RSI'], 1)
-        k_val = round(latest['%K'], 1)
-        d_val = round(latest['%D'], 1)
+        price = round(float(latest["Close"]), 2)
+        change_pct = round(float(((latest["Close"] - prev["Close"]) / prev["Close"]) * 100), 2)
+        ema9 = float(latest["EMA9"])
+        ema21 = float(latest["EMA21"])
+        rsi = round(float(latest["RSI"]), 1)
+        k_val = round(float(latest["%K"]), 1)
+        d_val = round(float(latest["%D"]), 1)
 
         tech_score = 0
         reasons = []
@@ -178,9 +134,9 @@ def find_golden_contracts(ticker, stock_data, min_days, max_days, max_price):
     golden_list = []
     today = datetime.now().date()
     stock = yf.Ticker(ticker)
-    trend = stock_data['trend']
+    trend = stock_data["trend"]
 
-    for exp_str in stock_data['expirations']:
+    for exp_str in stock_data["expirations"]:
         exp_date = datetime.strptime(exp_str, "%Y-%m-%d").date()
         dte = (exp_date - today).days
 
@@ -190,45 +146,45 @@ def find_golden_contracts(ticker, stock_data, min_days, max_days, max_price):
                 df = chain.calls if trend == "CALL" else chain.puts
 
                 df = df[
-                    (df['lastPrice'] > 0.15) &
-                    (df['lastPrice'] <= max_price) &
-                    (df['volume'] >= 30) &
-                    (df['openInterest'] >= 30)
+                    (df["lastPrice"] > 0.15) &
+                    (df["lastPrice"] <= max_price) &
+                    (df["volume"] >= 30) &
+                    (df["openInterest"] >= 30)
                 ].copy()
 
                 if not df.empty:
-                    df['Vol_OI'] = round(df['volume'] / df['openInterest'], 2)
-                    df['Spread'] = round(df['ask'] - df['bid'], 2)
-                    df = df[df['Spread'] <= (df['lastPrice'] * 0.30)]
-                    df = df.sort_values(by=['Vol_OI', 'volume'], ascending=False).head(3)
+                    df["Vol_OI"] = round(df["volume"] / df["openInterest"], 2)
+                    df["Spread"] = round(df["ask"] - df["bid"], 2)
+                    df = df[df["Spread"] <= (df["lastPrice"] * 0.30)]
+                    df = df.sort_values(by=["Vol_OI", "volume"], ascending=False).head(3)
 
                     for _, row in df.iterrows():
-                        liq_score = 25 if row['Vol_OI'] >= 2.0 else (18 if row['Vol_OI'] >= 1.0 else 10)
-                        spread_score = 15 if row['Spread'] <= 0.05 else (10 if row['Spread'] <= 0.15 else 5)
-                        win_rate = min(95, stock_data['tech_score'] + liq_score + spread_score)
+                        liq_score = 25 if row["Vol_OI"] >= 2.0 else (18 if row["Vol_OI"] >= 1.0 else 10)
+                        spread_score = 15 if row["Spread"] <= 0.05 else (10 if row["Spread"] <= 0.15 else 5)
+                        win_rate = min(95, stock_data["tech_score"] + liq_score + spread_score)
 
-                        entry_price = round(row['lastPrice'], 2)
+                        entry_price = round(float(row["lastPrice"]), 2)
                         golden_list.append({
-                            "contractSymbol": row['contractSymbol'],
+                            "contractSymbol": row["contractSymbol"],
                             "ticker": ticker,
                             "type": trend,
-                            "strike": row['strike'],
+                            "strike": float(row["strike"]),
                             "exp": exp_str,
                             "dte": dte,
                             "price": entry_price,
                             "target": round(entry_price * 1.35, 2),
                             "stop": round(entry_price * 0.70, 2),
-                            "volume": int(row['volume']),
-                            "oi": int(row['openInterest']),
-                            "ratio": row['Vol_OI'],
-                            "iv": round(row['impliedVolatility'] * 100, 1),
-                            "win_rate": win_rate,
-                            "is_golden": (win_rate >= 75 and row['Vol_OI'] >= 1.2)
+                            "volume": int(row["volume"]),
+                            "oi": int(row["openInterest"]),
+                            "ratio": float(row["Vol_OI"]),
+                            "iv": round(float(row["impliedVolatility"]) * 100, 1),
+                            "win_rate": int(win_rate),
+                            "is_golden": bool(win_rate >= 75 and row["Vol_OI"] >= 1.2)
                         })
             except Exception:
                 continue
 
-    return sorted(golden_list, key=lambda x: x['win_rate'], reverse=True)[:3]
+    return sorted(golden_list, key=lambda x: x["win_rate"], reverse=True)[:3]
 
 def parse_occ_symbol(symbol):
     clean = symbol.strip().upper()
@@ -241,5 +197,47 @@ def parse_occ_symbol(symbol):
     strike = int(strike_raw) / 1000.0
     return {"ticker": ticker, "exp": exp_date, "type": opt_type, "strike": strike}
 
-st.markdown("""
-    <div class="sahm-header">
+st.title("🟢 صائد الأوبشن الذكي • منصة سهم")
+st.caption("ماسح السوق الشامل • ترشيح العقود الذهبية • فاحص العقود • استوكاستك")
+
+all_us_stocks = load_all_us_stocks()
+
+with st.sidebar:
+    st.header("⚙️ إعدادات الفلترة والتنبيهات")
+    min_dte = st.slider("أقل مدة للعقد (أيام)", 1, 30, 5)
+    max_dte = st.slider("أقصى مدة للعقد (أيام)", 7, 90, 21)
+    max_contract_price = st.number_input("أقصى سعر للعقد ($)", min_value=0.5, max_value=100.0, value=6.0, step=0.5)
+    min_win_rate = st.slider("أقل نسبة نجاح للترشيح (%)", 50, 90, 60)
+    st.divider()
+    st.subheader("📲 تنبيهات تيليجرام")
+    enable_tg = st.checkbox("تفعيل إرسال العقود الذهبية")
+    tg_token = st.text_input("Bot Token", type="password")
+    tg_chat_id = st.text_input("Chat ID")
+
+st.caption(f"📚 قاعدة البيانات محدثة: {len(all_us_stocks):,} شركة وصندوق في السوق الأمريكي")
+sector_choice = st.selectbox(
+    "اختر قائمة المسح أو ابحث في جميع شركات السوق الأمريكي:",
+    [
+        "🔥 الأسهم القيادية والتكنولوجيا (NVDA, TSLA, AAPL, AMD, META, MSFT, AMZN, GOOGL)",
+        "🔍 اختيار حر من جميع شركات السوق الأمريكي (أكثر من 6000 شركة)",
+        "📈 المؤشرات وصناديق السوق (SPY, QQQ, IWM, DIA, SMH, TQQQ)",
+        "💎 الأسهم النشطة والمتذبذبة (PLTR, COIN, SMCI, SOFI, MARA, ARM, MU, BABA)"
+    ]
+)
+
+if sector_choice.startswith("🔍"):
+    selected_items = st.multiselect(
+        "ابحث واختر أي شركة أمريكية:",
+        options=all_us_stocks,
+        default=[s for s in all_us_stocks if s.startswith(("NVDA -", "TSLA -", "AAPL -", "AMD -"))]
+    )
+    tickers = [item.split(" - ")[0].strip() for item in selected_items]
+elif sector_choice.startswith("🔥"):
+    tickers = ["NVDA", "TSLA", "AAPL", "AMD", "META", "MSFT", "AMZN", "GOOGL"]
+elif sector_choice.startswith("📈"):
+    tickers = ["SPY", "QQQ", "IWM", "DIA", "SMH", "TQQQ"]
+else:
+    tickers = ["PLTR", "COIN", "SMCI", "SOFI", "MARA", "ARM", "MU", "BABA"]
+
+col_btn1, col_btn2 = st.columns([3, 1])
+with col_btn1:
