@@ -13,7 +13,6 @@ st.set_page_config(
     initial_sidebar_state="collapsed"
 )
 
-# تصميم الواجهة بهوية وألوان منصة سهم (Sahm Capital) للجوال
 st.markdown("""
     <style>
     .stApp { background-color: #0B0F17; color: #FFFFFF; }
@@ -58,7 +57,6 @@ st.markdown("""
     </style>
 """, unsafe_allow_html=True)
 
-# 1. جلب جميع شركات السوق الأمريكي (NASDAQ & NYSE)
 @st.cache_data(ttl=86400)
 def load_all_us_stocks():
     fallback = [
@@ -76,7 +74,7 @@ def load_all_us_stocks():
         "CRM - Salesforce Inc", "ORCL - Oracle Corp", "SNOW - Snowflake Inc"
     ]
     try:
-        headers = {'User-Agent': 'SahmOptionsScanner/1.0'}
+        headers = {'User-Agent': 'SahmOptionsApp/2.0 (contact@example.com)'}
         r = requests.get("https://sec.gov", headers=headers, timeout=8)
         if r.status_code == 200:
             data = r.json()
@@ -97,7 +95,6 @@ def send_telegram_alert(bot_token, chat_id, message):
     except Exception:
         return False
 
-# 2. محرك التحليل الفني (EMA + RSI + Stochastic)
 @st.cache_data(ttl=180)
 def analyze_stock(ticker):
     try:
@@ -176,7 +173,6 @@ def analyze_stock(ticker):
     except Exception:
         return None
 
-# 3. محرك ترشيح العقود الذهبية
 @st.cache_data(ttl=180)
 def find_golden_contracts(ticker, stock_data, min_days, max_days, max_price):
     golden_list = []
@@ -234,9 +230,16 @@ def find_golden_contracts(ticker, stock_data, min_days, max_days, max_price):
 
     return sorted(golden_list, key=lambda x: x['win_rate'], reverse=True)[:3]
 
-# 4. دالة تحليل رمز عقد منسوخ من منصة سهم (مثل NVDA261218C00145000)
 def parse_occ_symbol(symbol):
     clean = symbol.strip().upper()
     match = re.match(r"^([A-Z]+)(\d{2})(\d{2})(\d{2})([CP])(\d{8})$", clean)
     if not match:
         return None
+    ticker, yy, mm, dd, cp, strike_raw = match.groups()
+    exp_date = f"20{yy}-{mm}-{dd}"
+    opt_type = "CALL" if cp == "C" else "PUT"
+    strike = int(strike_raw) / 1000.0
+    return {"ticker": ticker, "exp": exp_date, "type": opt_type, "strike": strike}
+
+st.markdown("""
+    <div class="sahm-header">
