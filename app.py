@@ -61,7 +61,7 @@ def send_telegram_alert(bot_token, chat_id, message):
     try:
         r = requests.post(url, json=payload, timeout=5)
         return r.status_code == 200
-    except:
+    except Exception:
         return False
 
 # 4. دالة حساب المؤشرات الفنية للسهم (مع تسريع الأداء)
@@ -108,7 +108,7 @@ def get_stock_signals(ticker):
             "reason": reason,
             "expirations": stock.options
         }
-    except Exception as e:
+    except Exception:
         return None
 
 # 5. دالة جلب وفلترة أفضل العقود
@@ -161,7 +161,7 @@ def scan_best_contracts(ticker, trend, expirations, min_days, max_days, max_pric
                             "ratio": row['Vol_OI_Ratio'],
                             "iv": round(row['impliedVolatility'] * 100, 1)
                         })
-            except:
+            except Exception:
                 continue
 
     # ترتيب النتائج النهائية من الأقوى للأضعف
