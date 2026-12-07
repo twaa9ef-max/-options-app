@@ -4,7 +4,7 @@ import pandas as pd
 import numpy as np
 from datetime import datetime
 
-st.set_page_config(page_title="صائد الأوبشن الذكي AI Pro", page_icon="🎯", layout="centered")
+st.set_page_config(page_title="صائد الأوبشن — نسخة منصة سهم", page_icon="🦅", layout="centered")
 
 st.markdown("""
     <style>
@@ -22,6 +22,10 @@ st.markdown("""
         background-color: #2b0d11; border-right: 6px solid #FF1744;
         padding: 16px; border-radius: 12px; margin-bottom: 16px; color: white;
     }
+    .sahm-box {
+        background-color: rgba(0, 0, 0, 0.35); padding: 12px;
+        border-radius: 8px; margin-top: 10px; border: 1px dashed rgba(255,255,255,0.3);
+    }
     .badge {
         background-color: rgba(255,255,255,0.15); padding: 3px 8px;
         border-radius: 6px; font-size: 13px; margin-left: 5px;
@@ -29,13 +33,13 @@ st.markdown("""
     </style>
 """, unsafe_allow_html=True)
 
-st.title("🎯 صائد الأوبشن الذكي Pro")
-st.caption("تحليل آلي للاتجاه والسيولة مع إدارة رأس المال وأهداف الخروج")
+st.title("🦅 صائد الأوبشن الذكي — إصدار سهم")
+st.caption("تحليل فني وسيولة مهيأ للتنفيذ السريع والأوامر المشروطة على منصة سهم")
 
 with st.expander("⚙️ إعدادات المحفظة والفلاتر (اضغط للتعديل)", expanded=True):
     col1, col2 = st.columns(2)
     with col1:
-        budget = st.number_input("ميزانيتك للصفقة ($):", min_value=100, max_value=50000, value=1000, step=100)
+        budget = st.number_input("ميزانيتك للصفقة ($):", min_value=100, max_value=50000, value=1500, step=100)
         style = st.selectbox("مدة العقد (DTE):", [
             "متوازن (7 إلى 35 يوم - الأفضل)",
             "مضاربة سريعة (2 إلى 7 أيام)"
@@ -60,8 +64,15 @@ with st.expander("⚙️ إعدادات المحفظة والفلاتر (اضغ�
 
 min_dte, max_dte = (7, 35) if "متوازن" in style else (2, 7)
 
+def build_occ_symbol(ticker_sym, exp_str, opt_type, strike_val):
+    dt = datetime.strptime(exp_str, "%Y-%m-%d").strftime("%y%m%d")
+    cp = "C" if opt_type == "CALL" else "P"
+    strike_int = int(round(strike_val * 1000))
+    return f"{ticker_sym}{dt}{cp}{strike_int:08d}"
+
 def analyze_stock(symbol):
-    ticker = yf.Ticker(symbol.strip().upper())
+    sym = symbol.strip().upper()
+    ticker = yf.Ticker(sym)
     hist = ticker.history(period="1mo")
     if hist is None or len(hist) < 15:
         return None
@@ -123,7 +134,6 @@ def analyze_stock(symbol):
     if "صارم" in mode:
         df = df[df['volume'] >= 50]
 
-    # استخدام متوسط العرض والطلب إذا كان السوق مفتوحاً، أو آخر سعر إذا كان مغلقاً
     df['mid_price'] = np.where((df['bid'] > 0) & (df['ask'] > 0), (df['bid'] + df['ask']) / 2, df['lastPrice'])
     df = df[df['mid_price'] > 0.10]
     df['contract_cost'] = df['mid_price'] * 100
@@ -154,25 +164,36 @@ def analyze_stock(symbol):
     else:
         spread_status = "السوق مغلق (آخر إغلاق)"
 
-    qty = max(1, int(budget // best['contract_cost']))
-    tp1 = round(float(best['mid_price']) * 1.25, 2)
-    tp2 = round(float(best['mid_price']) * 1.50, 2)
-    sl = round(float(best['mid_price']) * 0.80, 2)
+    c_price = float(best['mid_price'])
+    c_cost = c_price * 100
+    qty = max(1, int(budget // c_cost))
+    
+    # حساب عمولة منصة سهم التقريبية (شراء + بيع = ~1.5$ للعقد)
+    sahm_fees = round(qty * 1.50, 2)
+    tp1 = round(c_price * 1.25, 2)
+    tp2 = round(c_price * 1.50, 2)
+    sl = round(c_price * 0.80, 2)
+    net_profit_tp1_sar = round((((tp1 - c_price) * 100 * qty) - sahm_fees) * 3.75, 1)
+    
+    occ_code = build_occ_symbol(sym, chosen_exp, signal, float(best['strike']))
     iv_val = round(float(best['impliedVolatility']) * 100, 1) if pd.notna(best['impliedVolatility']) else 0
 
     return {
-        "symbol": symbol.strip().upper(),
+        "symbol": sym,
+        "occ": occ_code,
         "price": round(current_price, 2),
         "signal": signal,
         "strike": float(best['strike']),
         "exp": chosen_exp,
         "dte": dte,
-        "contract_price": round(float(best['mid_price']), 2),
-        "cost": round(float(best['contract_cost']), 2),
+        "contract_price": round(c_price, 2),
+        "cost": round(c_cost, 2),
         "qty": qty,
+        "fees": sahm_fees,
         "tp1": tp1,
         "tp2": tp2,
         "sl": sl,
+        "profit_sar": net_profit_tp1_sar,
         "spread_status": spread_status,
         "iv": iv_val,
         "oi": int(best['openInterest']),
@@ -180,10 +201,9 @@ def analyze_stock(symbol):
         "reason": reason
     }
 
-if st.button("🚀 افحص السوق وأعطني أفضل العقود الآن"):
+if st.button("🦅 افحص السوق وجهّز أوامر منصة سهم"):
     symbols = [s for s in tickers_input.split(",") if s.strip()]
     results = []
-    errors = []
     progress = st.progress(0)
 
     for idx, sym in enumerate(symbols):
@@ -191,32 +211,33 @@ if st.button("🚀 افحص السوق وأعطني أفضل العقود الآ
             res = analyze_stock(sym)
             if res:
                 results.append(res)
-        except Exception as e:
-            errors.append(f"{sym}: {str(e)}")
+        except Exception:
+            pass
         progress.progress((idx + 1) / len(symbols))
 
     results = sorted(results, key=lambda x: x['score'], reverse=True)
 
     if results:
-        st.success(f"تم العثور على {len(results)} فرص مطابقة لميزانيتك (${budget}):")
+        st.success(f"تم تجهيز {len(results)} صفقات جاهزة للتنفيذ في تطبيق سهم:")
         for res in results:
             card_class = "card-call" if res['signal'] == "CALL" else "card-put"
             icon = "🟢" if res['signal'] == "CALL" else "🔴"
             label = "CALL (صعود)" if res['signal'] == "CALL" else "PUT (هبوط)"
+            
             st.markdown(f"""
             <div class="{card_class}">
-                <h3>{icon} {res['symbol']} — ادخل عقد {label} <span class="badge">تقييم القوة: {res['score']}/100</span></h3>
-                <p><b>سعر السهم:</b> ${res['price']} | <b>سعر التنفيذ (Strike):</b> ${res['strike']}</p>
-                <p><b>المدة:</b> {res['dte']} يوم ({res['exp']}) | <b>السيولة:</b> {res['spread_status']}</p>
-                <hr style="border-color: rgba(255,255,255,0.1);">
-                <p>💰 <b>سعر العقد:</b> ${res['contract_price']} (التكلفة: ${res['cost']}) ⬅️ <b>اشترِ {res['qty']} عقد</b></p>
-                <p>🎯 <b>أهداف البيع:</b> هدف أول <b>${res['tp1']}</b> (+25%) | هدف ثاني <b>${res['tp2']}</b> (+50%)</p>
-                <p>🛑 <b>وقف الخسارة:</b> بيع فوري إذا نزل العقد إلى <b>${res['sl']}</b> (-20%)</p>
-                <small>💡 التحليل: {res['reason']} | عقود مفتوحة (OI): {res['oi']} | التقلب IV: {res['iv']}%</small>
+                <h3>{icon} {res['symbol']} — عقد {label} <span class="badge">القوة: {res['score']}/100</span></h3>
+                <p><b>سعر السهم:</b> ${res['price']} | <b>السترايك (Strike):</b> ${res['strike']} | <b>الانتهاء:</b> {res['exp']} ({res['dte']} يوم)</p>
+                <div class="sahm-box">
+                    <b>📋 خطوات التنفيذ السريع في تطبيق سهم:</b><br>
+                    1️⃣ <b>الكمية المقترحة:</b> اشترِ <b>{res['qty']} عقد</b> بسعر حدود <b>${res['contract_price']}</b> (التكلفة: ${res['cost'] * res['qty']:.0f} | عمولة سهم التقديرية: ${res['fees']})<br>
+                    2️⃣ <b>أمر جني الربح (TP):</b> بيع محدد عند <b>${res['tp1']}</b> (صافي ربح متوقع: <b>~{res['profit_sar']} ريال</b>) أو هدف ثاني <b>${res['tp2']}</b><br>
+                    3️⃣ <b>أمر وقف الخسارة (SL):</b> بيع مشروط عند <b>${res['sl']}</b> لحماية المحفظة
+                </div>
+                <small>💡 التحليل: {res['reason']} | السيولة: {res['spread_status']} | التقلب IV: {res['iv']}%</small>
             </div>
             """, unsafe_allow_html=True)
+            st.caption("رمز العقد للبحث المباشر في تطبيق سهم (اضغط أيقونة النسخ على اليمين):")
+            st.code(res['occ'], language="text")
     else:
-        st.warning("⚠️ لا توجد عقود مطابقة للميزانية الحالية، جرب زيادة الميزانية إلى 2000$ من الأعلى.")
-        if errors:
-            with st.expander("تفاصيل تقنية (للمراجعة)"):
-                st.write(errors[:3])
+        st.warning("⚠️ لا توجد عقود مطابقة لميزانيتك الحالية، جرب زيادة الميزانية أو اختيار السوق العام.")
