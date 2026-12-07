@@ -237,7 +237,3 @@ elif sector_choice.startswith("🔥"):
 elif sector_choice.startswith("📈"):
     tickers = ["SPY", "QQQ", "IWM", "DIA", "SMH", "TQQQ"]
 else:
-    tickers = ["PLTR", "COIN", "SMCI", "SOFI", "MARA", "ARM", "MU", "BABA"]
-
-col_btn1, col_btn2 = st.columns([3, 1])
-with col_btn1:
