@@ -63,20 +63,19 @@ min_dte, max_dte = (7, 35) if "متوازن" in style else (2, 7)
 def analyze_stock(symbol):
     ticker = yf.Ticker(symbol.strip().upper())
     hist = ticker.history(period="1mo")
-    if len(hist) < 15:
+    if hist is None or len(hist) < 15:
         return None
 
     close = hist['Close']
-    current_price = close.iloc[-1]
+    current_price = float(close.iloc[-1])
 
-    # حساب المؤشرات الفنية
     delta = close.diff()
     gain = delta.where(delta > 0, 0).rolling(14).mean().iloc[-1]
     loss = (-delta.where(delta < 0, 0)).rolling(14).mean().iloc[-1]
-    rsi = 100 - (100 / (1 + (gain / loss))) if loss != 0 else 50
+    rsi = float(100 - (100 / (1 + (gain / loss)))) if loss != 0 else 50.0
 
-    ema9 = close.ewm(span=9, adjust=False).mean().iloc[-1]
-    ema20 = close.ewm(span=20, adjust=False).mean().iloc[-1]
+    ema9 = float(close.ewm(span=9, adjust=False).mean().iloc[-1])
+    ema20 = float(close.ewm(span=20, adjust=False).mean().iloc[-1])
 
     score = 50
     if "صارم" in mode:
@@ -96,10 +95,13 @@ def analyze_stock(symbol):
             signal, reason = "PUT", f"ميل هابط (RSI: {rsi:.1f} | تحت متوسط 9)"
             score += 15 if current_price < ema20 else 5
 
-    # اختيار تاريخ الانتهاء
+    exps = ticker.options
+    if not exps:
+        return None
+
     today = datetime.now()
     valid_exps = []
-    for exp in ticker.options:
+    for exp in exps:
         dte = (datetime.strptime(exp, "%Y-%m-%d") - today).days
         if min_dte <= dte <= max_dte:
             valid_exps.append((exp, dte))
@@ -109,60 +111,70 @@ def analyze_stock(symbol):
 
     chosen_exp, dte = valid_exps[0]
     chain = ticker.option_chain(chosen_exp)
-    df = chain.calls if signal == "CALL" else chain.puts
+    df = chain.calls.copy() if signal == "CALL" else chain.puts.copy()
 
-    df = df[df['openInterest'] >= 50].copy()
+    df['openInterest'] = df['openInterest'].fillna(0)
+    df['volume'] = df['volume'].fillna(0)
+    df['bid'] = df['bid'].fillna(0)
+    df['ask'] = df['ask'].fillna(0)
+    df['lastPrice'] = df['lastPrice'].fillna(0)
+
+    df = df[df['openInterest'] >= 20]
     if "صارم" in mode:
         df = df[df['volume'] >= 50]
 
-    # حساب السعر الفعلي للعقد (متوسط العرض والطلب أو آخر سعر)
+    # استخدام متوسط العرض والطلب إذا كان السوق مفتوحاً، أو آخر سعر إذا كان مغلقاً
     df['mid_price'] = np.where((df['bid'] > 0) & (df['ask'] > 0), (df['bid'] + df['ask']) / 2, df['lastPrice'])
+    df = df[df['mid_price'] > 0.10]
     df['contract_cost'] = df['mid_price'] * 100
-    df = df[(df['contract_cost'] > 15) & (df['contract_cost'] <= budget)]
+    df = df[df['contract_cost'] <= budget]
 
     if signal == "CALL":
-        df = df[(df['strike'] >= current_price * 0.98) & (df['strike'] <= current_price * 1.05)]
+        df = df[(df['strike'] >= current_price * 0.97) & (df['strike'] <= current_price * 1.06)]
     else:
-        df = df[(df['strike'] <= current_price * 1.02) & (df['strike'] >= current_price * 0.95)]
+        df = df[(df['strike'] <= current_price * 1.03) & (df['strike'] >= current_price * 0.94)]
 
     if df.empty:
         return None
 
-    df['liquidity'] = df['openInterest'] + (df['volume'].fillna(0) * 2)
+    df['liquidity'] = df['openInterest'] + (df['volume'] * 2)
     best = df.sort_values(by='liquidity', ascending=False).iloc[0]
 
-    # تقييم جودة السبريد (الفرق بين العرض والطلب)
-    spread = best['ask'] - best['bid'] if (best['ask'] > 0 and best['bid'] > 0) else 0
-    if spread <= 0.15:
-        spread_status = "ممتازة (سبريد ضيق)"
-        score += 15
-    elif spread <= 0.40:
-        spread_status = "جيدة"
-        score += 5
+    if best['ask'] > 0 and best['bid'] > 0:
+        spread = best['ask'] - best['bid']
+        if spread <= 0.15:
+            spread_status = "ممتازة (سبريد ضيق)"
+            score += 15
+        elif spread <= 0.40:
+            spread_status = "جيدة"
+            score += 5
+        else:
+            spread_status = "سبريد واسع"
+            score -= 10
     else:
-        spread_status = "انتبه: سبريد واسع"
-        score -= 10
+        spread_status = "السوق مغلق (آخر إغلاق)"
 
-    qty = int(budget // best['contract_cost'])
-    tp1 = round(best['mid_price'] * 1.25, 2)
-    tp2 = round(best['mid_price'] * 1.50, 2)
-    sl = round(best['mid_price'] * 0.80, 2)
+    qty = max(1, int(budget // best['contract_cost']))
+    tp1 = round(float(best['mid_price']) * 1.25, 2)
+    tp2 = round(float(best['mid_price']) * 1.50, 2)
+    sl = round(float(best['mid_price']) * 0.80, 2)
+    iv_val = round(float(best['impliedVolatility']) * 100, 1) if pd.notna(best['impliedVolatility']) else 0
 
     return {
         "symbol": symbol.strip().upper(),
         "price": round(current_price, 2),
         "signal": signal,
-        "strike": best['strike'],
+        "strike": float(best['strike']),
         "exp": chosen_exp,
         "dte": dte,
-        "contract_price": round(best['mid_price'], 2),
-        "cost": round(best['contract_cost'], 2),
+        "contract_price": round(float(best['mid_price']), 2),
+        "cost": round(float(best['contract_cost']), 2),
         "qty": qty,
         "tp1": tp1,
         "tp2": tp2,
         "sl": sl,
         "spread_status": spread_status,
-        "iv": round(best['impliedVolatility'] * 100, 1),
+        "iv": iv_val,
         "oi": int(best['openInterest']),
         "score": min(score, 98),
         "reason": reason
@@ -171,6 +183,7 @@ def analyze_stock(symbol):
 if st.button("🚀 افحص السوق وأعطني أفضل العقود الآن"):
     symbols = [s for s in tickers_input.split(",") if s.strip()]
     results = []
+    errors = []
     progress = st.progress(0)
 
     for idx, sym in enumerate(symbols):
@@ -178,11 +191,10 @@ if st.button("🚀 افحص السوق وأعطني أفضل العقود الآ
             res = analyze_stock(sym)
             if res:
                 results.append(res)
-        except Exception:
-            pass
+        except Exception as e:
+            errors.append(f"{sym}: {str(e)}")
         progress.progress((idx + 1) / len(symbols))
 
-    # ترتيب النتائج من الأعلى تقييماً للأقل
     results = sorted(results, key=lambda x: x['score'], reverse=True)
 
     if results:
@@ -204,4 +216,7 @@ if st.button("🚀 افحص السوق وأعطني أفضل العقود الآ
             </div>
             """, unsafe_allow_html=True)
     else:
-        st.warning("⚠️ لا توجد عقود تطابق ميزانيتك الحالية. جرب زيادة الميزانية من الإعدادات بالأعلى.")
+        st.warning("⚠️ لا توجد عقود مطابقة للميزانية الحالية، جرب زيادة الميزانية إلى 2000$ من الأعلى.")
+        if errors:
+            with st.expander("تفاصيل تقنية (للمراجعة)"):
+                st.write(errors[:3])
