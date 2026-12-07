@@ -3,9 +3,8 @@ import yfinance as yf
 import pandas as pd
 import numpy as np
 import requests
-from datetime import datetime, timedelta
+from datetime import datetime
 
-# 1. إعدادات الصفحة لتناسب شاشة الجوال
 st.set_page_config(
     page_title="صائد الأوبشن الذكي Pro",
     page_icon="🎯",
@@ -13,7 +12,6 @@ st.set_page_config(
     initial_sidebar_state="collapsed"
 )
 
-# 2. تحسين التصميم (CSS) للجوال والأزرار الكبيرة
 st.markdown("""
     <style>
     .block-container {
@@ -52,11 +50,10 @@ st.markdown("""
     </style>
 """, unsafe_allow_html=True)
 
-# 3. دالة إرسال تنبيهات تيليجرام
 def send_telegram_alert(bot_token, chat_id, message):
     if not bot_token or not chat_id:
         return False
-    url = f"https://telegram.org{bot_token}/sendMessage"
+    url = "https://telegram.org" + str(bot_token) + "/sendMessage"
     payload = {"chat_id": chat_id, "text": message, "parse_mode": "Markdown"}
     try:
         r = requests.post(url, json=payload, timeout=5)
@@ -64,7 +61,6 @@ def send_telegram_alert(bot_token, chat_id, message):
     except Exception:
         return False
 
-# 4. دالة حساب المؤشرات الفنية للسهم (مع تسريع الأداء)
 @st.cache_data(ttl=180)
 def get_stock_signals(ticker):
     try:
@@ -73,11 +69,9 @@ def get_stock_signals(ticker):
         if df.empty or len(df) < 25:
             return None
 
-        # حساب المتوسطات المتحركة EMA 9 و EMA 21
         df['EMA9'] = df['Close'].ewm(span=9, adjust=False).mean()
         df['EMA21'] = df['Close'].ewm(span=21, adjust=False).mean()
 
-        # حساب مؤشر القوة النسبية RSI
         delta = df['Close'].diff()
         gain = (delta.where(delta > 0, 0)).rolling(window=14).mean()
         loss = (-delta.where(delta < 0, 0)).rolling(window=14).mean()
@@ -90,7 +84,6 @@ def get_stock_signals(ticker):
         ema21 = latest['EMA21']
         rsi = round(latest['RSI'], 1)
 
-        # تحديد الاتجاه الذكي
         if ema9 > ema21 and 45 <= rsi <= 68:
             trend = "CALL"
             reason = f"تقاطع إيجابي (EMA9 > EMA21) وزخم صاعد (RSI: {rsi})"
@@ -111,7 +104,6 @@ def get_stock_signals(ticker):
     except Exception:
         return None
 
-# 5. دالة جلب وفلترة أفضل العقود
 @st.cache_data(ttl=180)
 def scan_best_contracts(ticker, trend, expirations, min_days, max_days, max_price):
     results = []
@@ -127,7 +119,6 @@ def scan_best_contracts(ticker, trend, expirations, min_days, max_days, max_pric
                 chain = stock.option_chain(exp_str)
                 df = chain.calls if trend == "CALL" else chain.puts
                 
-                # فلترة العقود حسب السعر والسيولة
                 df = df[
                     (df['lastPrice'] > 0.10) &
                     (df['lastPrice'] <= max_price) &
@@ -136,14 +127,9 @@ def scan_best_contracts(ticker, trend, expirations, min_days, max_days, max_pric
                 ].copy()
 
                 if not df.empty:
-                    # معادلة تقييم قوة العقد (السيولة غير الاعتيادية)
                     df['Vol_OI_Ratio'] = round(df['volume'] / df['openInterest'], 2)
                     df['Spread'] = round(df['ask'] - df['bid'], 2)
-                    
-                    # استبعاد العقود ذات الفارق السعري الكبير (Spread)
                     df = df[df['Spread'] <= (df['lastPrice'] * 0.25)]
-                    
-                    # ترتيب حسب أعلى نسبة سيولة
                     df = df.sort_values(by=['Vol_OI_Ratio', 'volume'], ascending=False).head(3)
 
                     for _, row in df.iterrows():
@@ -154,25 +140,19 @@ def scan_best_contracts(ticker, trend, expirations, min_days, max_days, max_pric
                             "exp": exp_str,
                             "dte": dte,
                             "price": round(row['lastPrice'], 2),
-                            "bid": round(row['bid'], 2),
-                            "ask": round(row['ask'], 2),
                             "volume": int(row['volume']),
-                            "oi": int(row['openInterest']),
                             "ratio": row['Vol_OI_Ratio'],
                             "iv": round(row['impliedVolatility'] * 100, 1)
                         })
             except Exception:
                 continue
 
-    # ترتيب النتائج النهائية من الأقوى للأضعف
     results = sorted(results, key=lambda x: x['ratio'], reverse=True)
     return results[:5]
 
-# --- واجهة المستخدم الرئيسية ---
 st.title("🎯 صائد الأوبشن الذكي Pro")
 st.caption("نسخة الجوال المطورة • تحليل فني + فلترة سيولة + نسخ سريع لمنصة سهم")
 
-# القائمة الجانبية للإعدادات والتنبيهات
 with st.sidebar:
     st.header("⚙️ إعدادات الفلترة والتنبيهات")
     min_dte = st.slider("أقل مدة للعقد (أيام)", 1, 30, 5)
@@ -185,11 +165,9 @@ with st.sidebar:
     tg_token = st.text_input("Bot Token", type="password")
     tg_chat_id = st.text_input("Chat ID")
 
-# اختيار الأسهم أو كتابتها
 default_tickers = "NVDA, TSLA, AAPL, AMD, META, AMZN, MSFT, SPY, QQQ"
 tickers_input = st.text_input("الأسهم المستهدفة (افصل بينها بفاصلة):", value=default_tickers)
 
-# أزرار التحكم السريعة
 col1, col2 = st.columns([2, 1])
 with col1:
     scan_btn = st.button("🚀 افحص السوق الآن", type="primary")
@@ -198,7 +176,6 @@ with col2:
         st.cache_data.clear()
         st.rerun()
 
-# تنفيذ الفحص وعرض النتائج
 if scan_btn:
     tickers = [t.strip().upper() for t in tickers_input.split(",") if t.strip()]
     
@@ -213,14 +190,7 @@ if scan_btn:
             signal = get_stock_signals(ticker)
 
             if signal and signal['trend'] in ["CALL", "PUT"]:
-                contracts = scan_best_contracts(
-                    ticker, 
-                    signal['trend'], 
-                    signal['expirations'], 
-                    min_dte, 
-                    max_dte, 
-                    max_contract_price
-                )
+                contracts = scan_best_contracts(ticker, signal['trend'], signal['expirations'], min_dte, max_dte, max_contract_price)
 
                 if contracts:
                     found_any = True
@@ -231,7 +201,6 @@ if scan_btn:
                         card_class = "option-card" if c['type'] == "CALL" else "option-card put"
                         emoji = "🟢" if c['type'] == "CALL" else "🔴"
                         
-                        # تصميم بطاقة العقد للجوال
                         st.markdown(f"""
                         <div class="{card_class}">
                             <div style="display:flex; justify-content:space-between; align-items:center;">
@@ -249,13 +218,13 @@ if scan_btn:
                         </div>
                         """, unsafe_allow_html=True)
 
-                        # مربع نسخ سريع لرمز العقد (ممتاز لمنصة سهم)
                         st.caption("اضغط على أيقونة النسخ بالأسفل للبحث عن العقد في منصة سهم:")
                         st.code(c['contractSymbol'], language=None)
 
-                        # إرسال تنبيه تيليجرام إذا كان مفعلاً وقوة السيولة عالية
                         if enable_tg and c['ratio'] >= 1.5:
-                            msg = (
-                                f"🎯 *فرصة أوبشن ذهبية ({ticker})*\n"
-                                f"النوع: *{c['type']}* | سترايك: *${c['strike']}*\n"
-                                f"السعر: *${c['price']}* | الانتهاء: *{c['exp']}* ({c['dte']} يوم)\n"
+                            msg = f"🎯 *فرصة أوبشن ({ticker})*\nالنوع: *{c['type']}* | سترايك: *${c['strike']}*\nالسعر: *${c['price']}* | الانتهاء: *{c['exp']}* ({c['dte']} يوم)\nالسيولة: *{c['ratio']}x* | RSI: *{signal['rsi']}*\nالرمز: `{c['contractSymbol']}`"
+                            send_telegram_alert(tg_token, tg_chat_id, msg)
+
+        progress_bar.empty()
+        if not found_any:
+            st.warning("لم يتم العثور على عقود تطابق شروط الدخول الصارمة حالياً. جرب زيادة أقصى سعر للعقد من القائمة الجانبية.")
