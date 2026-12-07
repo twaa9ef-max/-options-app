@@ -2,6 +2,7 @@ import streamlit as st
 import yfinance as yf
 import pandas as pd
 import numpy as np
+import re
 from datetime import datetime
 
 st.set_page_config(page_title="صائد الأوبشن — نسخة منصة سهم", page_icon="🦅", layout="centered")
@@ -34,13 +35,23 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 st.title("🦅 صائد الأوبشن الذكي — إصدار سهم")
-st.caption("ماسح آلي للفرص + فاحص مخصص للعقود التي تختارها بنفسك")
+st.caption("ماسح آلي للفرص + فاحص ذكي لأي عقد تختاره من منصة سهم")
 
 def build_occ_symbol(ticker_sym, exp_str, opt_type, strike_val):
     dt = datetime.strptime(exp_str, "%Y-%m-%d").strftime("%y%m%d")
     cp = "C" if opt_type == "CALL" else "P"
     strike_int = int(round(strike_val * 1000))
     return f"{ticker_sym}{dt}{cp}{strike_int:08d}"
+
+def parse_user_input(raw_text):
+    clean = raw_text.strip().upper()
+    # استخراج رمز السهم حتى لو أدخل المستخدم صيغة عقد كاملة مثل CBRS 111226 C 120
+    match = re.match(r"^([A-Z]{1,6})", clean)
+    sym = match.group(1) if match else clean
+    detected_type = "PUT" if (" P " in f" {clean} " or re.search(r"\dP\d", clean)) else "CALL"
+    strike_match = re.search(r"[CP]\s*(\d+(?:\.\d+)?)$", clean)
+    detected_strike = float(strike_match.group(1)) if strike_match else None
+    return sym, detected_type, detected_strike
 
 def get_stock_technicals(ticker):
     hist = ticker.history(period="1mo")
@@ -192,18 +203,3 @@ with tab1:
                     "oi": int(best['openInterest']), "score": min(score, 98), "reason": reason
                 })
             except Exception:
-                pass
-            progress.progress((idx + 1) / len(symbols))
-
-        results = sorted(results, key=lambda x: x['score'], reverse=True)
-        if results:
-            for res in results:
-                render_contract_card(res, budget)
-        else:
-            st.warning("⚠️ لا توجد عقود مطابقة لميزانيتك الحالية، جرب زيادة الميزانية.")
-
-with tab2:
-    st.subheader("أدخل بيانات العقد لفحصه وتقييمه فوراً")
-    c1, c2 = st.columns(2)
-    with c1:
-        custom_sym = st.text_input("رمز السهم (مثال: NVDA):", "NVDA").strip().upper()
