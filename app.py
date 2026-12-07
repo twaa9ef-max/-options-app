@@ -80,12 +80,8 @@ def render_contract_card(res, budget):
     st.caption("رمز العقد للبحث المباشر في تطبيق سهم (اضغط أيقونة النسخ):")
     st.code(res['occ'], language="text")
 
-# إنشاء تبويبين واضحين في الواجهة
 tab1, tab2 = st.tabs(["🦅 ماسح السوق الذكي", "🔍 فحص عقد من عندي"])
 
-# ==========================================
-# التبويب الأول: ماسح السوق التلقائي
-# ==========================================
 with tab1:
     with st.expander("⚙️ إعدادات المحفظة والفلاتر", expanded=True):
         col1, col2 = st.columns(2)
@@ -206,3 +202,8 @@ with tab1:
         else:
             st.warning("⚠️ لا توجد عقود مطابقة لميزانيتك الحالية، جرب زيادة الميزانية.")
 
+with tab2:
+    st.subheader("أدخل بيانات العقد لفحصه وتقييمه فوراً")
+    c1, c2 = st.columns(2)
+    with c1:
+        custom_sym = st.text_input("رمز السهم (مثال: NVDA):", "NVDA").strip().upper()
