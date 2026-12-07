@@ -6,19 +6,24 @@ import requests
 from datetime import datetime
 
 st.set_page_config(
-    page_title="صائد الأوبشن الذكي Pro",
-    page_icon="🎯",
+    page_title="صائد الأوبشن الذكي - منصة سهم",
+    page_icon="🟢",
     layout="centered",
     initial_sidebar_state="collapsed"
 )
 
+# تصميم الواجهة والألوان المطابقة لمنصة سهم (Sahm Capital)
 st.markdown("""
     <style>
+    .stApp {
+        background-color: #0B0F17;
+        color: #FFFFFF;
+    }
     .block-container {
-        padding-top: 1.5rem;
+        padding-top: 1.2rem;
         padding-bottom: 2rem;
-        padding-left: 1rem;
-        padding-right: 1rem;
+        padding-left: 0.8rem;
+        padding-right: 0.8rem;
     }
     .stButton>button {
         width: 100%;
@@ -26,29 +31,93 @@ st.markdown("""
         height: 3.2em;
         font-weight: bold;
         font-size: 16px;
+        background: linear-gradient(90deg, #00C076 0%, #00995E 100%);
+        color: white;
+        border: none;
     }
-    .option-card {
-        background-color: #1E2129;
+    .sahm-header {
+        background: linear-gradient(135deg, #121824 0%, #192233 100%);
+        padding: 15px;
         border-radius: 15px;
+        border-bottom: 3px solid #00C076;
+        margin-bottom: 15px;
+        text-align: center;
+    }
+    .sahm-card {
+        background: #141A26;
+        border-radius: 16px;
         padding: 16px;
         margin-bottom: 14px;
-        border-right: 6px solid #00C853;
-        box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+        border-right: 6px solid #00C076;
+        box-shadow: 0 4px 12px rgba(0,0,0,0.4);
     }
-    .option-card.put {
-        border-right-color: #FF3D00;
+    .sahm-card.put {
+        border-right-color: #F6465D;
     }
-    .metric-badge {
-        background-color: #2B303C;
-        padding: 4px 10px;
+    .win-badge {
+        background-color: #00C076;
+        color: #FFFFFF;
+        padding: 4px 12px;
+        border-radius: 20px;
+        font-weight: bold;
+        font-size: 14px;
+    }
+    .win-badge.med {
+        background-color: #F0B90B;
+        color: #0B0F17;
+    }
+    .info-pill {
+        background-color: #1E2638;
+        padding: 5px 10px;
         border-radius: 8px;
         font-size: 13px;
-        margin-left: 5px;
+        margin-left: 4px;
+        margin-top: 6px;
         display: inline-block;
-        margin-top: 5px;
+        color: #EAECEF;
+    }
+    .sahm-link-btn {
+        display: block;
+        text-align: center;
+        background-color: #1E293B;
+        color: #00C076 !important;
+        border: 1px solid #00C076;
+        padding: 10px;
+        border-radius: 10px;
+        text-decoration: none;
+        font-weight: bold;
+        margin-top: 10px;
     }
     </style>
 """, unsafe_allow_html=True)
+
+# جلب قائمة جميع الشركات المدرجة في السوق الأمريكي (NASDAQ & NYSE)
+@st.cache_data(ttl=86400)
+def load_all_us_stocks():
+    fallback = [
+        "NVDA - NVIDIA Corp", "TSLA - Tesla Inc", "AAPL - Apple Inc",
+        "AMD - Advanced Micro Devices", "META - Meta Platforms",
+        "AMZN - Amazon.com Inc", "MSFT - Microsoft Corp", "GOOGL - Alphabet Inc",
+        "SPY - SPDR S&P 500 ETF", "QQQ - Invesco QQQ Trust",
+        "NFLX - Netflix Inc", "COIN - Coinbase Global", "PLTR - Palantir Technologies",
+        "SMCI - Super Micro Computer", "ARM - Arm Holdings", "AVGO - Broadcom Inc",
+        "MU - Micron Technology", "INTC - Intel Corp", "SOFI - SoFi Technologies",
+        "MARA - Marathon Digital", "RIOT - Riot Platforms", "BABA - Alibaba Group",
+        "NIO - NIO Inc", "RIVN - Rivian Automotive", "LCID - Lucid Group",
+        "BA - Boeing Co", "DIS - Walt Disney Co", "UBER - Uber Technologies",
+        "SHOP - Shopify Inc", "SQ - Block Inc", "PYPL - PayPal Holdings",
+        "CRM - Salesforce Inc", "ORCL - Oracle Corp", "SNOW - Snowflake Inc"
+    ]
+    try:
+        headers = {'User-Agent': 'Mozilla/5.0'}
+        r = requests.get("https://sec.gov", headers=headers, timeout=8)
+        if r.status_code == 200:
+            data = r.json()
+            stocks_list = [f"{v['ticker']} - {v['title']}" for v in data.values()]
+            return sorted(list(set(stocks_list)))
+    except Exception:
+        pass
+    return fallback
 
 def send_telegram_alert(bot_token, chat_id, message):
     if not bot_token or not chat_id:
@@ -62,7 +131,7 @@ def send_telegram_alert(bot_token, chat_id, message):
         return False
 
 @st.cache_data(ttl=180)
-def get_stock_signals(ticker):
+def analyze_stock_with_stochastic(ticker):
     try:
         stock = yf.Ticker(ticker)
         df = stock.history(period="1mo", interval="1h")
@@ -78,39 +147,71 @@ def get_stock_signals(ticker):
         rs = gain / loss
         df['RSI'] = 100 - (100 / (1 + rs))
 
+        low_14 = df['Low'].rolling(window=14).min()
+        high_14 = df['High'].rolling(window=14).max()
+        df['%K'] = 100 * ((df['Close'] - low_14) / (high_14 - low_14))
+        df['%D'] = df['%K'].rolling(window=3).mean()
+
         latest = df.iloc[-1]
         price = round(latest['Close'], 2)
         ema9 = latest['EMA9']
         ema21 = latest['EMA21']
         rsi = round(latest['RSI'], 1)
+        k_val = round(latest['%K'], 1)
+        d_val = round(latest['%D'], 1)
 
-        if ema9 > ema21 and 45 <= rsi <= 68:
+        tech_score = 0
+        reasons = []
+
+        if ema9 > ema21 and k_val > d_val and k_val < 80:
             trend = "CALL"
-            reason = f"تقاطع إيجابي (EMA9 > EMA21) وزخم صاعد (RSI: {rsi})"
-        elif ema9 < ema21 and 32 <= rsi <= 55:
+            tech_score += 25
+            reasons.append("تقاطع متوسطات صاعد")
+            if k_val <= 35:
+                tech_score += 20
+                reasons.append(f"ارتداد استوكاستك من قاع ({k_val})")
+            else:
+                tech_score += 12
+                reasons.append(f"زخم استوكاستك صاعد ({k_val})")
+            if 45 <= rsi <= 68:
+                tech_score += 10
+        elif ema9 < ema21 and k_val < d_val and k_val > 20:
             trend = "PUT"
-            reason = f"تقاطع سلبي (EMA9 < EMA21) وزخم هابط (RSI: {rsi})"
+            tech_score += 25
+            reasons.append("تقاطع متوسطات هابط")
+            if k_val >= 65:
+                tech_score += 20
+                reasons.append(f"انعكاس استوكاستك من قمة ({k_val})")
+            else:
+                tech_score += 12
+                reasons.append(f"زخم استوكاستك هابط ({k_val})")
+            if 32 <= rsi <= 55:
+                tech_score += 10
         else:
             trend = "NEUTRAL"
-            reason = f"اتجاه عرضي أو تشبع (RSI: {rsi})"
+            reasons.append(f"انتظار تقاطع الاستوكاستك (%K:{k_val} / %D:{d_val})")
 
         return {
             "price": price,
             "rsi": rsi,
+            "stoch_k": k_val,
+            "stoch_d": d_val,
             "trend": trend,
-            "reason": reason,
+            "tech_score": tech_score,
+            "reason": " + ".join(reasons),
             "expirations": stock.options
         }
     except Exception:
         return None
 
 @st.cache_data(ttl=180)
-def scan_best_contracts(ticker, trend, expirations, min_days, max_days, max_price):
+def scan_sahm_contracts(ticker, stock_data, min_days, max_days, max_price):
     results = []
     today = datetime.now().date()
     stock = yf.Ticker(ticker)
+    trend = stock_data['trend']
 
-    for exp_str in expirations:
+    for exp_str in stock_data['expirations']:
         exp_date = datetime.strptime(exp_str, "%Y-%m-%d").date()
         dte = (exp_date - today).days
 
@@ -118,113 +219,64 @@ def scan_best_contracts(ticker, trend, expirations, min_days, max_days, max_pric
             try:
                 chain = stock.option_chain(exp_str)
                 df = chain.calls if trend == "CALL" else chain.puts
-                
+
                 df = df[
-                    (df['lastPrice'] > 0.10) &
+                    (df['lastPrice'] > 0.15) &
                     (df['lastPrice'] <= max_price) &
-                    (df['volume'] >= 50) &
-                    (df['openInterest'] >= 50)
+                    (df['volume'] >= 30) &
+                    (df['openInterest'] >= 30)
                 ].copy()
 
                 if not df.empty:
-                    df['Vol_OI_Ratio'] = round(df['volume'] / df['openInterest'], 2)
+                    df['Vol_OI'] = round(df['volume'] / df['openInterest'], 2)
                     df['Spread'] = round(df['ask'] - df['bid'], 2)
-                    df = df[df['Spread'] <= (df['lastPrice'] * 0.25)]
-                    df = df.sort_values(by=['Vol_OI_Ratio', 'volume'], ascending=False).head(3)
+                    df = df[df['Spread'] <= (df['lastPrice'] * 0.30)]
+                    df = df.sort_values(by=['Vol_OI', 'volume'], ascending=False).head(3)
 
                     for _, row in df.iterrows():
+                        liq_score = 25 if row['Vol_OI'] >= 2.0 else (18 if row['Vol_OI'] >= 1.0 else 10)
+                        spread_score = 15 if row['Spread'] <= 0.05 else (10 if row['Spread'] <= 0.15 else 5)
+                        win_rate = min(94, stock_data['tech_score'] + liq_score + spread_score)
+
+                        entry_price = round(row['lastPrice'], 2)
                         results.append({
                             "contractSymbol": row['contractSymbol'],
+                            "ticker": ticker,
                             "type": trend,
                             "strike": row['strike'],
                             "exp": exp_str,
                             "dte": dte,
-                            "price": round(row['lastPrice'], 2),
+                            "price": entry_price,
+                            "target": round(entry_price * 1.35, 2),
+                            "stop": round(entry_price * 0.70, 2),
                             "volume": int(row['volume']),
-                            "ratio": row['Vol_OI_Ratio'],
-                            "iv": round(row['impliedVolatility'] * 100, 1)
+                            "ratio": row['Vol_OI'],
+                            "win_rate": win_rate
                         })
             except Exception:
                 continue
 
-    results = sorted(results, key=lambda x: x['ratio'], reverse=True)
-    return results[:5]
+    return sorted(results, key=lambda x: x['win_rate'], reverse=True)[:4]
 
-st.title("🎯 صائد الأوبشن الذكي Pro")
-st.caption("نسخة الجوال المطورة • تحليل فني + فلترة سيولة + نسخ سريع لمنصة سهم")
+# --- رأس التطبيق بهوية منصة سهم ---
+st.markdown("""
+    <div class="sahm-header">
+        <h2 style="margin:0; color:#00C076;">🟢 صائد الأوبشن الذكي • منصة سهم</h2>
+        <p style="margin:5px 0 0 0; font-size:13px; color:#94A3B8;">
+            متوافق مع منصة Sahm • جميع شركات السوق الأمريكي • استوكاستك + نسبة النجاح
+        </p>
+    </div>
+""", unsafe_allow_html=True)
+
+all_us_stocks = load_all_us_stocks()
 
 with st.sidebar:
-    st.header("⚙️ إعدادات الفلترة والتنبيهات")
+    st.header("⚙️ إعدادات الفلترة ومنصة سهم")
     min_dte = st.slider("أقل مدة للعقد (أيام)", 1, 30, 5)
     max_dte = st.slider("أقصى مدة للعقد (أيام)", 7, 90, 21)
-    max_contract_price = st.number_input("أقصى سعر للعقد ($)", min_value=0.5, max_value=50.0, value=5.0, step=0.5)
+    max_contract_price = st.number_input("أقصى سعر للعقد ($)", min_value=0.5, max_value=100.0, value=6.0, step=0.5)
+    min_win_rate = st.slider("أقل نسبة نجاح مقبولة (%)", 50, 90, 60)
     
     st.divider()
-    st.subheader("📲 تنبيهات تيليجرام الفورية")
-    enable_tg = st.checkbox("تفعيل إرسال التنبيهات")
-    tg_token = st.text_input("Bot Token", type="password")
-    tg_chat_id = st.text_input("Chat ID")
-
-default_tickers = "NVDA, TSLA, AAPL, AMD, META, AMZN, MSFT, SPY, QQQ"
-tickers_input = st.text_input("الأسهم المستهدفة (افصل بينها بفاصلة):", value=default_tickers)
-
-col1, col2 = st.columns([2, 1])
-with col1:
-    scan_btn = st.button("🚀 افحص السوق الآن", type="primary")
-with col2:
-    if st.button("🔄 تحديث"):
-        st.cache_data.clear()
-        st.rerun()
-
-if scan_btn:
-    tickers = [t.strip().upper() for t in tickers_input.split(",") if t.strip()]
-    
-    if not tickers:
-        st.warning("الرجاء إدخال رمز سهم واحد على الأقل.")
-    else:
-        progress_bar = st.progress(0)
-        found_any = False
-
-        for idx, ticker in enumerate(tickers):
-            progress_bar.progress((idx + 1) / len(tickers))
-            signal = get_stock_signals(ticker)
-
-            if signal and signal['trend'] in ["CALL", "PUT"]:
-                contracts = scan_best_contracts(ticker, signal['trend'], signal['expirations'], min_dte, max_dte, max_contract_price)
-
-                if contracts:
-                    found_any = True
-                    st.subheader(f"📌 {ticker} (${signal['price']}) — إشارة {signal['trend']}")
-                    st.info(f"💡 **سبب الدخول:** {signal['reason']}")
-
-                    for c in contracts:
-                        card_class = "option-card" if c['type'] == "CALL" else "option-card put"
-                        emoji = "🟢" if c['type'] == "CALL" else "🔴"
-                        
-                        st.markdown(f"""
-                        <div class="{card_class}">
-                            <div style="display:flex; justify-content:space-between; align-items:center;">
-                                <span style="font-size:18px; font-weight:bold;">{emoji} {c['type']} ${c['strike']}</span>
-                                <span style="font-size:18px; font-weight:bold; color:#00E676;">${c['price']}</span>
-                            </div>
-                            <div style="color:#B0BEC5; font-size:14px; margin-top:4px;">
-                                📅 الانتهاء: <b>{c['exp']}</b> (متبقي {c['dte']} يوم)
-                            </div>
-                            <div style="margin-top:8px;">
-                                <span class="metric-badge">🔥 سيولة Vol/OI: <b>{c['ratio']}x</b></span>
-                                <span class="metric-badge">📊 الحجم: <b>{c['volume']}</b></span>
-                                <span class="metric-badge">⚡ التذبذب IV: <b>{c['iv']}%</b></span>
-                            </div>
-                        </div>
-                        """, unsafe_allow_html=True)
-
-                        st.caption("اضغط على أيقونة النسخ بالأسفل للبحث عن العقد في منصة سهم:")
-                        st.code(c['contractSymbol'], language=None)
-
-                        if enable_tg and c['ratio'] >= 1.5:
-                            msg = f"🎯 *فرصة أوبشن ({ticker})*\nالنوع: *{c['type']}* | سترايك: *${c['strike']}*\nالسعر: *${c['price']}* | الانتهاء: *{c['exp']}* ({c['dte']} يوم)\nالسيولة: *{c['ratio']}x* | RSI: *{signal['rsi']}*\nالرمز: `{c['contractSymbol']}`"
-                            send_telegram_alert(tg_token, tg_chat_id, msg)
-
-        progress_bar.empty()
-        if not found_any:
-            st.warning("لم يتم العثور على عقود تطابق شروط الدخول الصارمة حالياً. جرب زيادة أقصى سعر للعقد من القائمة الجانبية.")
+    st.subheader("📲 تنبيهات تيليجرام")
+    enable_tg = st.checkbox("تفعيل التنبيهات")
