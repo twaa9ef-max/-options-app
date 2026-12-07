@@ -240,5 +240,3 @@ def parse_occ_symbol(symbol):
     match = re.match(r"^([A-Z]+)(\d{2})(\d{2})(\d{2})([CP])(\d{8})$", clean)
     if not match:
         return None
-    ticker, yy, mm, dd, cp, strike_raw = match.groups()
-    exp_date = f"20{yy}-{mm}-{dd}"
