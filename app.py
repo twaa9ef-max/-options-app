@@ -1,5 +1,5 @@
 import streamlit as st
-from engine import load_all_us_stocks, analyze_stock, find_golden_contracts, parse_occ_symbol, send_telegram_alert, get_sahm_link
+from engine import load_all_us_stocks, analyze_stock, find_golden_contracts, parse_occ_symbol, send_telegram_alert
 
 st.set_page_config(page_title="صائد الأوبشن الذكي", page_icon="🟢", layout="centered", initial_sidebar_state="collapsed")
 
@@ -71,7 +71,7 @@ with tab1:
         m3.metric("الوقف (-30%)", f"${c['stop']}")
         box.write(f"📅 **الانتهاء:** {c['exp']} ({c['dte']} يوم) | **الحجم:** {c['volume']} | **IV:** {c['iv']}%")
         box.code(c["contractSymbol"], language=None)
-        box.link_button(f"📲 فتح {c['ticker']} في منصة سهم", get_sahm_link(c["ticker"]), use_container_width=True)
+        box.link_button(f"📲 فتح {c['ticker']} في منصة سهم", "https://sahmcapital.com" + c["ticker"] + ".US", use_container_width=True)
         if enable_tg and c["is_golden"]: send_telegram_alert(tg_token, tg_chat_id, f"🏆 عقد ذهبي {c['ticker']} {c['type']} ${c['strike']} | نجاح {c['win_rate']}% | `{c['contractSymbol']}`")
 
 with tab2:
@@ -103,4 +103,4 @@ with tab3:
     if st.button("🔍 افحص العقد واحسب نسبة النجاح", type="primary", use_container_width=True):
         res = cached_analyze(def_t)
         if not res: st.error("تعذر جلب بيانات السهم.")
-        if res: match = (res["trend"] == c_type); prob = min(94, max(25, res["tech_score"] + (25 if match else 5))); st.success(f"✅ نسبة النجاح المقدرة: **{prob}%**") if match else st.warning(f"⚠️ الاتجاه يعاكس العقد! نسبة النجاح: **{prob}%**"); st.write(f"- **التحليل:** {res['reason']} | **RSI:** `{res['rsi']}`"); st.write(f"- **التكلفة في سهم:** `${round(c_entry * 100 * c_qty, 2)}` | **الهدف:** `${round(c_entry * 1.35, 2)}` | **الوقف:** `${round(c_entry * 0.70, 2)}`"); st.link_button(f"📲 فتح {def_t} في منصة سهم", get_sahm_link(def_t), use_container_width=True)
+        if res: match = (res["trend"] == c_type); prob = min(94, max(25, res["tech_score"] + (25 if match else 5))); st.success(f"✅ نسبة النجاح المقدرة: **{prob}%**") if match else st.warning(f"⚠️ الاتجاه يعاكس العقد! نسبة النجاح: **{prob}%**"); st.write(f"- **التحليل:** {res['reason']} | **RSI:** `{res['rsi']}`"); st.write(f"- **التكلفة في سهم:** `${round(c_entry * 100 * c_qty, 2)}` | **الهدف:** `${round(c_entry * 1.35, 2)}` | **الوقف:** `${round(c_entry * 0.70, 2)}`"); st.link_button(f"📲 فتح {def_t} في منصة سهم", "https://sahmcapital.com" + def_t + ".US", use_container_width=True)
