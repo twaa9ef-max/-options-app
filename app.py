@@ -10,15 +10,8 @@ def sahm_app_url(t):
     c = "SPX" if t.upper() in ["SPX", "SPXW", "^GSPC"] else t.upper()
     return "sahm://quote/stock?symbol=" + c + ".US"
 
-def format_sahm_search(ticker, exp_str, opt_type, strike):
-    t = "SPXW" if ticker.upper() in ["SPX", "SPXW", "^GSPC"] else ticker.upper()
-    ddmmyy = ""
-    if exp_str and len(exp_str) == 10:
-        yyyy, mm, dd = exp_str.split("-")
-        ddmmyy = f"{dd}{mm}{yyyy[2:]}"
-    cp = "C" if opt_type == "CALL" else "P"
-    st_clean = int(strike) if float(strike).is_integer() else strike
-    return f"{t} {ddmmyy} {cp} {st_clean}".strip()
+def clean_ticker_for_sahm(t):
+    return "SPX" if t.upper() in ["SPX", "SPXW", "^GSPC"] else t.upper()
 
 @st.cache_data(ttl=86400)
 def get_stocks():
@@ -164,8 +157,8 @@ with t1:
         m2.metric("الدخول", f"${c['p']}")
         m3.metric("الهدف 1", f"${c['t1']}")
         m4.metric("الوقف", f"${c['stp']}")
-        bx.caption(f"🎯 هدف 2: ${c['t2']} | 💰 التكلفة ({qty}): ${round(c['p']*100*qty, 1)} | 📅 {c['exp']} ({c['dte']} يوم) | 📊 حجم: {c['vol']}")
-        bx.code(format_sahm_search(c["t"], c["exp"], c["tr"], c["st"]), language=None)
+        bx.write(f"📅 **التاريخ:** `{c['exp']}` ({c['dte']} يوم) | 🎯 **هدف 2:** `${c['t2']}` | 💰 **التكلفة ({qty}):** `${round(c['p']*100*qty, 1)}`")
+        bx.code(clean_ticker_for_sahm(c["t"]), language=None)
         bx.link_button("📲 فتح تطبيق سهم", sahm_app_url(c["t"]), use_container_width=True)
 
 with t2:
@@ -192,4 +185,6 @@ with t2:
                 c2.metric("الهدف 1", f"${round(ep*1.30, 2)}")
                 c3.metric("الهدف 2", f"${round(ep*1.60, 2)}")
                 c4.metric("الوقف", f"${round(ep*0.70, 2)}")
-                bx2.write(f"💰 **التكلفة ({qty} عقد):** `${round(ep*100*qty, 1)}` | **RSI:** `{res['rsi']}`")
+                bx2.write(f"📅 **التاريخ:** `{p['exp'] or 'الأقرب'}` | 💰 **التكلفة ({qty}):** `${round(ep*100*qty, 1)}` | **RSI:** `{res['rsi']}`")
+                bx2.code(clean_ticker_for_sahm(p["t"]), language=None)
+                bx2.link_button("📲 فتح تطبيق سهم", sahm_app_url(p["t"]), use_container_width=True)
