@@ -167,4 +167,3 @@ with tab_ext:
     if st.button("🔍 اكشف على العقد واحسب نسبة النجاح", type="primary", use_container_width=True):
         res = analyze_stock(def_t)
         if not res: st.error("تعذر جلب بيانات السهم حالياً.")
-        if res:
