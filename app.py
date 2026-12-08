@@ -6,9 +6,11 @@ from datetime import datetime
 
 st.set_page_config(page_title="صائد الأوبشن - منصة سهم", page_icon="🟢", layout="centered", initial_sidebar_state="collapsed")
 
-def sahm_urls(ticker):
-    clean = "SPY" if ticker.upper() in ["SPX", "SPXW", "^GSPC"] else ticker.upper()
-    return f"sahm://quote/stock?symbol={clean}.US", f"https://sahmcapital.com{clean}-US"
+def sahm_urls(t):
+    c = "SPY" if t.upper() in ["SPX", "SPXW", "^GSPC"] else t.upper()
+    app_u = "sahm://quote/stock?symbol=" + c + ".US"
+    web_u = "/".join(["https:/", "https://sahmcapital.com", "quote", c + "-US"])
+    return app_u, web_u
 
 @st.cache_data(ttl=86400)
 def get_stocks():
@@ -22,8 +24,8 @@ def get_stocks():
     return top
 
 @st.cache_data(ttl=180)
-def get_stock_info(ticker):
-    yt = "^GSPC" if ticker.upper() in ["SPX", "SPXW", "^GSPC"] else ticker.upper()
+def get_info(t):
+    yt = "^GSPC" if t.upper() in ["SPX", "SPXW", "^GSPC"] else t.upper()
     try:
         tk = yf.Ticker(yt)
         df = tk.history(period="1mo", interval="1h")
@@ -39,20 +41,20 @@ def get_stock_info(ticker):
         chg = round(float(((last["Close"] - prev["Close"]) / prev["Close"]) * 100), 2)
         rsi = round(float(last["RSI"]), 1)
         tr = "CALL" if float(last["E9"]) >= float(last["E21"]) else "PUT"
-        return {"t": ticker.upper(), "yt": yt, "p": p, "chg": chg, "rsi": rsi, "tr": tr, "exps": tk.options}
+        return {"t": t.upper(), "yt": yt, "p": p, "chg": chg, "rsi": rsi, "tr": tr, "exps": tk.options}
     except Exception:
         return None
 
 @st.cache_data(ttl=180)
-def scan_best_contracts(data, d1, d2, mp, opt_filter):
+def scan_opts(data, d1, d2, mp, flt):
     out, today, tk = [], datetime.now().date(), yf.Ticker(data["yt"])
-    types = ["CALL", "PUT"] if opt_filter == "الكل (CALL و PUT)" else [opt_filter]
+    tps = ["CALL", "PUT"] if flt == "الكل (CALL و PUT)" else [flt]
     for exp in data["exps"]:
         dte = (datetime.strptime(exp, "%Y-%m-%d").date() - today).days
         if d1 <= dte <= d2:
             try:
                 ch = tk.option_chain(exp)
-                for tp in types:
+                for tp in tps:
                     df = ch.calls if tp == "CALL" else ch.puts
                     df = df[(df["lastPrice"] > 0.15) & (df["lastPrice"] <= mp) & (df["volume"] >= 10) & (df["openInterest"] >= 10)].copy()
                     if not df.empty:
@@ -62,7 +64,7 @@ def scan_best_contracts(data, d1, d2, mp, opt_filter):
                         for _, r in df.iterrows():
                             win = min(95, 35 + (20 if data["tr"] == tp else 0) + (25 if r["rat"] >= 1.5 else 15) + (15 if r["spr"] <= 0.15 else 5))
                             ep = round(float(r["lastPrice"]), 2)
-                            out.append({"sym": r["contractSymbol"], "t": data["t"], "sp": data["p"], "tr": tp, "st": float(r["strike"]), "exp": exp, "dte": dte, "p": ep, "tgt1": round(ep * 1.30, 2), "tgt2": round(ep * 1.60, 2), "stp": round(ep * 0.70, 2), "vol": int(r["volume"]), "rat": float(r["rat"]), "win": int(win)})
+                            out.append({"sym": r["contractSymbol"], "t": data["t"], "sp": data["p"], "tr": tp, "st": float(r["strike"]), "exp": exp, "dte": dte, "p": ep, "t1": round(ep * 1.30, 2), "t2": round(ep * 1.60, 2), "stp": round(ep * 0.70, 2), "vol": int(r["volume"]), "rat": float(r["rat"]), "win": int(win)})
             except Exception:
                 continue
     return sorted(out, key=lambda x: (x["win"], x["vol"]), reverse=True)[:4]
@@ -104,7 +106,7 @@ def live_opt(t, exp, tr, st_val):
         tk = yf.Ticker(yt)
         if not tk.options:
             return None
-        tg = exp if exp in tk.options else min(tk.options, key=lambda x: abs((datetime.strptime(x, "%Y-%m-%d") - datetime.strptime(exp, "%Y-%m-%d")).days)) if exp else tk.options[0]
+        tg = exp if exp in tk.options else (min(tk.options, key=lambda x: abs((datetime.strptime(x, "%Y-%m-%d") - datetime.strptime(exp, "%Y-%m-%d")).days)) if exp else tk.options[0])
         ch = tk.option_chain(tg)
         df = ch.calls if tr == "CALL" else ch.puts
         row = df[df["strike"] == float(st_val)]
@@ -115,22 +117,20 @@ def live_opt(t, exp, tr, st_val):
     return None
 
 st.title("🟢 صائد الأوبشن • منصة سهم")
-st.caption("فحص السوق الأمريكي وسباكس • كشف العقد الخارجي • ربط مباشر مع منصة سهم")
 stocks = get_stocks()
 
 with st.sidebar:
-    st.header("⚙️ إعدادات الفحص والحاسبة")
-    d1 = st.slider("أقل مدة للعقد (أيام)", 0, 30, 1)
-    d2 = st.slider("أقصى مدة للعقد (أيام)", 1, 90, 14)
-    mp = st.number_input("أقصى سعر للعقد ($)", 0.5, 300.0, 30.0, 0.5)
-    qty = st.number_input("عدد العقود لحساب التكلفة", 1, 100, 1, 1)
+    d1 = st.slider("أقل مدة (أيام)", 0, 30, 1)
+    d2 = st.slider("أقصى مدة (أيام)", 1, 90, 14)
+    mp = st.number_input("أقصى سعر ($)", 0.5, 300.0, 30.0, 0.5)
+    qty = st.number_input("عدد العقود", 1, 100, 1, 1)
 
 t1, t2 = st.tabs(["📡 فحص السوق (سهم برو)", "🔬 كشف العقد الخارجي"])
 
 with t1:
     sec = st.selectbox("قائمة الفحص:", ["🎯 سباكس والمؤشرات (SPX, SPY, QQQ, IWM)", "🔥 القيادية (NVDA, TSLA, AAPL, AMD, META, MSFT)", "🔍 بحث حر في جميع شركات السوق الأمريكي", "💎 النشطة (PLTR, COIN, SMCI, SOFI, MARA, ARM)"])
     pk = st.multiselect("اختر الشركات:", stocks, default=[s for s in stocks if s.startswith(("^GSPC", "SPY -", "NVDA -"))]) if sec.startswith("🔍") else []
-    opt_filter = st.radio("نوع العقود المطلوبة:", ["الكل (CALL و PUT)", "CALL", "PUT"], horizontal=True)
+    flt = st.radio("النوع:", ["الكل (CALL و PUT)", "CALL", "PUT"], horizontal=True)
     mp_t = {"🎯": ["SPX", "SPY", "QQQ", "IWM"], "🔥": ["NVDA", "TSLA", "AAPL", "AMD", "META", "MSFT"], "🔍": [x.split(" - ")[0].replace("^GSPC", "SPX").strip() for x in pk], "💎": ["PLTR", "COIN", "SMCI", "SOFI", "MARA", "ARM"]}
     tks = mp_t.get(sec[0], ["SPX", "SPY"])
     c1, c2 = st.columns([3, 1])
@@ -138,55 +138,55 @@ with t1:
         cl, br = [], st.progress(0)
         for i, tk in enumerate(tks):
             br.progress((i + 1) / len(tks))
-            inf = get_stock_info(tk)
+            inf = get_info(tk)
             if inf:
-                cl.extend(scan_best_contracts(inf, d1, d2, mp, opt_filter))
+                cl.extend(scan_opts(inf, d1, d2, mp, flt))
         br.empty()
         st.session_state["cl"] = sorted(cl, key=lambda x: (x["win"], x["vol"]), reverse=True)
     if c2.button("🔄 تحديث", use_container_width=True):
         st.cache_data.clear()
         st.rerun()
 
-    st.subheader("🎯 أفضل فرص العقود (منصة سهم)")
-    contracts = st.session_state.get("cl")
-    if contracts is None:
-        st.info("👆 اضغط على زر (ابدأ فحص السوق) لعرض أفضل فرص الكول والبوت.")
-    elif not contracts:
-        st.warning("لم يتم العثور على عقود ضمن نطاق السعر والأيام المحدد في القائمة الجانبية.")
-    for c in (contracts or []):
+    for c in (st.session_state.get("cl") or []):
         bx = st.container(border=True)
-        if c["tr"] == "CALL":
-            bx.success(f"🟢 CALL | {c['t']} (${c['sp']}) — سترايك ${c['st']}")
-        else:
-            bx.error(f"🔴 PUT | {c['t']} (${c['sp']}) — سترايك ${c['st']}")
+        head_fn = bx.success if c["tr"] == "CALL" else bx.error
+        head_fn(f"{'🟢 CALL' if c['tr']=='CALL' else '🔴 PUT'} | {c['t']} (${c['sp']}) — سترايك ${c['st']}")
         m1, m2, m3, m4 = bx.columns(4)
         m1.metric("نسبة النجاح", f"{c['win']}%")
-        m2.metric("سعر الدخول", f"${c['p']}")
-        m3.metric("الهدف 1 (+30%)", f"${c['tgt1']}")
-        m4.metric("الوقف (-30%)", f"${c['stp']}")
-        bx.caption(f"🎯 الهدف 2 (+60%): ${c['tgt2']} | 💰 التكلفة ({qty} عقد): ${round(c['p']*100*qty, 1)} | 📅 الانتهاء: {c['exp']} ({c['dte']} يوم) | 📊 الحجم: {c['vol']}")
+        m2.metric("الدخول", f"${c['p']}")
+        m3.metric("الهدف 1", f"${c['t1']}")
+        m4.metric("الوقف", f"${c['stp']}")
+        bx.caption(f"🎯 هدف 2: ${c['t2']} | 💰 التكلفة ({qty}): ${round(c['p']*100*qty, 1)} | 📅 {c['exp']} ({c['dte']} يوم) | 📊 حجم: {c['vol']}")
         bx.code(c["sym"], language=None)
-        app_u, web_u = sahm_urls(c["t"])
-        b_app, b_web = bx.columns(2)
-        b_app.link_button("📲 فتح في تطبيق سهم", app_u, use_container_width=True)
-        b_web.link_button(f"🌐 صفحة {c['t']} في سهم", web_u, use_container_width=True)
+        u_app, u_web = sahm_urls(c["t"])
+        b1, b2 = bx.columns(2)
+        b1.link_button("📲 تطبيق سهم", u_app, use_container_width=True)
+        b2.link_button("🌐 موقع سهم", u_web, use_container_width=True)
 
 with t2:
-    st.subheader("🔬 كشف العقد الخارجي (خانة واحدة)")
-    raw = st.text_input("📝 بيانات العقد (الرمز + التاريخ + النوع + السترايك + السعر):", placeholder="مثال: SPX 181226 C 6000 12.5 أو CBRS 111226 C 120")
+    raw = st.text_input("📝 بيانات العقد (الرمز + التاريخ + النوع + السترايك + السعر):", placeholder="SPX 181226 C 6000 12.5")
     if st.button("🔍 اكشف على العقد الآن", type="primary", use_container_width=True):
         p = parse_one(raw)
         if not p:
-            st.error("⚠️ الصيغة غير واضحة. اكتب البيانات هكذا: SPX 181226 C 6000 12.5")
+            st.error("اكتب البيانات هكذا: SPX 181226 C 6000 12.5")
         else:
-            res = get_stock_info(p["t"])
+            res = get_info(p["t"])
             if not res:
-                st.error(f"تعذر جلب بيانات ({p['t']}) من السوق.")
+                st.error("تعذر جلب بيانات السهم.")
             else:
                 ep = p["p"] if p["p"] else (live_opt(p["t"], p["exp"], p["tr"], p["st"]) or 2.50)
                 ok = (res["tr"] == p["tr"])
                 prb = 84 if ok else 52
                 bx2 = st.container(border=True)
-                if p["tr"] == "CALL":
-                    bx2.success(f"🟢 عقد CALL | {p['t']} (${res['p']}) — سترايك ${p['st']}")
-                else:
+                h2 = bx2.success if p["tr"] == "CALL" else bx2.error
+                h2(f"{'🟢 عقد CALL' if p['tr']=='CALL' else '🔴 عقد PUT'} | {p['t']} (${res['p']}) — سترايك ${p['st']}")
+                msg_fn = bx2.info if ok else bx2.warning
+                msg_fn(f"{'✅ متوافق مع الاتجاه' if ok else '⚠️ يعاكس الاتجاه ('+res['tr']+')'} — نسبة النجاح: {prb}%")
+                c1, c2, c3, c4 = bx2.columns(4)
+                c1.metric("الدخول", f"${ep}")
+                c2.metric("الهدف 1", f"${round(ep*1.30, 2)}")
+                c3.metric("الهدف 2", f"${round(ep*1.60, 2)}")
+                c4.metric("الوقف", f"${round(ep*0.70, 2)}")
+                bx2.write(f"💰 **التكلفة ({qty} عقد):** `${round(ep*100*qty, 1)}` | 📅 **الانتهاء:** `{p['exp'] or 'الأقرب'}` | **RSI:** `{res['rsi']}`")
+                u_app2, u_web2 = sahm_urls(p["t"])
+                b1, b2 = bx2.columns(2)
