@@ -13,6 +13,10 @@ def sahm_app_url(t):
 def clean_ticker(t):
     return "SPX" if t.upper() in ["SPX", "SPXW", "^GSPC"] else t.upper()
 
+def contract_copy_text(t, exp, tr, st_v, price):
+    tk = clean_ticker(t)
+    return f"{tk} {exp} {tr} ${st_v} @ ${price}"
+
 @st.cache_data(ttl=86400)
 def get_stocks():
     top = ["^GSPC - SPX (سباكس)", "SPY - S&P 500", "QQQ - Nasdaq 100", "NVDA - NVIDIA", "TSLA - Tesla", "AAPL - Apple", "AMD - AMD", "META - Meta", "AMZN - Amazon", "MSFT - Microsoft", "GOOGL - Alphabet", "PLTR - Palantir", "COIN - Coinbase", "SMCI - Super Micro", "ARM - Arm Holdings", "AVGO - Broadcom", "MU - Micron", "INTC - Intel", "SOFI - SoFi", "MARA - Marathon", "BABA - Alibaba", "NIO - NIO"]
@@ -153,6 +157,8 @@ with t1:
         m3.metric("هدف 2", f"${c['t2']}")
         m4.metric("الوقف", f"${c['stp']}")
         bx.write(f"📅 **التاريخ:** `{c['exp']}` ({c['dte']} يوم) | 🎯 **السترايك:** `${c['st']} {c['tr']}` | 💰 **التكلفة:** `${round(c['p']*100, 1)}`")
+        bx.caption("📋 نسخ معلومات العقد كاملة:")
+        bx.code(contract_copy_text(c["t"], c["exp"], c["tr"], c["st"], c["p"]), language=None)
         col_cp, col_op = bx.columns([1, 2])
         col_cp.code(clean_ticker(c["t"]), language=None)
         col_op.link_button(f"📲 افتح سهم ({clean_ticker(c['t'])})", sahm_app_url(c["t"]), use_container_width=True)
@@ -182,6 +188,5 @@ with t2:
                 c3.metric("هدف 2", f"${round(ep*1.60, 2)}")
                 c4.metric("الوقف", f"${round(ep*0.70, 2)}")
                 bx2.write(f"📅 **التاريخ:** `{p['exp'] or 'الأقرب'}` | 🎯 **السترايك:** `${p['st']} {p['tr']}` | 💰 **التكلفة:** `${round(ep*100, 1)}`")
-                col_cp2, col_op2 = bx2.columns([1, 2])
-                col_cp2.code(clean_ticker(p["t"]), language=None)
-                col_op2.link_button(f"📲 افتح سهم ({clean_ticker(p['t'])})", sahm_app_url(p["t"]), use_container_width=True)
+                bx2.caption("📋 نسخ معلومات العقد كاملة:")
+                bx2.code(contract_copy_text(p["t"], p["exp"] or "الأقرب", p["tr"], p["st"], ep), language=None)
