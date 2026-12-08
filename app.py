@@ -9,17 +9,20 @@ st.set_page_config(page_title="صائد الأوبشن الذكي - سهم بر�
 
 @st.cache_data(ttl=86400)
 def load_us_stocks():
-    fallback = ["NVDA - NVIDIA", "TSLA - Tesla", "AAPL - Apple", "AMD - AMD", "META - Meta", "AMZN - Amazon", "MSFT - Microsoft", "GOOGL - Alphabet", "SPY - S&P 500", "QQQ - Nasdaq 100", "PLTR - Palantir", "COIN - Coinbase", "SMCI - Super Micro", "ARM - Arm Holdings", "AVGO - Broadcom", "MU - Micron", "INTC - Intel", "SOFI - SoFi", "MARA - Marathon", "BABA - Alibaba", "NIO - NIO"]
+    top_list = ["^GSPC - SPX (S&P 500 Index)", "SPY - SPDR S&P 500 ETF", "QQQ - Nasdaq 100 ETF", "NVDA - NVIDIA", "TSLA - Tesla", "AAPL - Apple", "AMD - AMD", "META - Meta", "AMZN - Amazon", "MSFT - Microsoft", "GOOGL - Alphabet", "PLTR - Palantir", "COIN - Coinbase", "SMCI - Super Micro", "ARM - Arm Holdings", "AVGO - Broadcom", "MU - Micron", "INTC - Intel", "SOFI - SoFi", "MARA - Marathon", "BABA - Alibaba", "NIO - NIO"]
     try:
         r = requests.get("https://sec.gov", headers={"User-Agent": "SahmPro/1.0"}, timeout=6)
-        if r.status_code == 200: return sorted(list(set([f"{v['ticker']} - {v['title']}" for v in r.json().values()])))
+        if r.status_code == 200:
+            sec_stocks = sorted(list(set([f"{v['ticker']} - {v['title']}" for v in r.json().values()])))
+            return top_list + sec_stocks
     except Exception: pass
-    return fallback
+    return top_list
 
 @st.cache_data(ttl=180)
 def analyze_stock(ticker):
+    clean_t = "^GSPC" if ticker.upper() in ["SPX", "SPXW", "^GSPC"] else ticker.upper()
     try:
-        stock = yf.Ticker(ticker)
+        stock = yf.Ticker(clean_t)
         df = stock.history(period="1mo", interval="1h")
         if df.empty or len(df) < 25: return None
         df["EMA9"] = df["Close"].ewm(span=9, adjust=False).mean()
@@ -47,14 +50,14 @@ def analyze_stock(ticker):
             trend = "PUT"
             score = (45 if k_val >= 65 else 37) + (10 if 30 <= rsi <= 55 else 0)
             reason = f"تقاطع متوسطات هابط + استوكاستك ({k_val})"
-        return {"ticker": ticker, "price": price, "rsi": rsi, "k": k_val, "d": d_val, "trend": trend, "score": score, "reason": reason, "exps": stock.options}
+        return {"ticker": ticker.upper(), "yf_ticker": clean_t, "price": price, "rsi": rsi, "k": k_val, "d": d_val, "trend": trend, "score": score, "reason": reason, "exps": stock.options}
     except Exception: return None
 
 @st.cache_data(ttl=180)
 def scan_contracts(ticker, data, min_d, max_d, max_p):
     out = []
     today = datetime.now().date()
-    stock = yf.Ticker(ticker)
+    stock = yf.Ticker(data["yf_ticker"])
     trend = data["trend"]
     for exp in data["exps"]:
         dte = (datetime.strptime(exp, "%Y-%m-%d").date() - today).days
@@ -62,46 +65,81 @@ def scan_contracts(ticker, data, min_d, max_d, max_p):
             try:
                 chain = stock.option_chain(exp)
                 df = chain.calls if trend == "CALL" else chain.puts
-                df = df[(df["lastPrice"] > 0.15) & (df["lastPrice"] <= max_p) & (df["volume"] >= 30) & (df["openInterest"] >= 30)].copy()
+                df = df[(df["lastPrice"] > 0.15) & (df["lastPrice"] <= max_p) & (df["volume"] >= 20) & (df["openInterest"] >= 20)].copy()
                 if not df.empty:
                     df["ratio"] = round(df["volume"] / df["openInterest"], 2)
                     df["spread"] = round(df["ask"] - df["bid"], 2)
-                    df = df[df["spread"] <= (df["lastPrice"] * 0.30)].sort_values(by=["ratio", "volume"], ascending=False).head(2)
+                    df = df[df["spread"] <= (df["lastPrice"] * 0.35)].sort_values(by=["ratio", "volume"], ascending=False).head(2)
                     for _, r in df.iterrows():
                         liq = 25 if r["ratio"] >= 2.0 else (18 if r["ratio"] >= 1.0 else 10)
                         spr = 15 if r["spread"] <= 0.05 else (10 if r["spread"] <= 0.15 else 5)
                         win = min(95, data["score"] + liq + spr)
                         ep = round(float(r["lastPrice"]), 2)
-                        out.append({"sym": r["contractSymbol"], "ticker": ticker, "type": trend, "strike": float(r["strike"]), "exp": exp, "dte": dte, "price": ep, "target": round(ep * 1.35, 2), "stop": round(ep * 0.70, 2), "vol": int(r["volume"]), "ratio": float(r["ratio"]), "iv": round(float(r["impliedVolatility"]) * 100, 1), "win": int(win), "gold": bool(win >= 75 and r["ratio"] >= 1.2)})
+                        out.append({"sym": r["contractSymbol"], "ticker": data["ticker"], "type": trend, "strike": float(r["strike"]), "exp": exp, "dte": dte, "price": ep, "target": round(ep * 1.35, 2), "stop": round(ep * 0.70, 2), "vol": int(r["volume"]), "ratio": float(r["ratio"]), "iv": round(float(r["impliedVolatility"]) * 100, 1), "win": int(win), "gold": bool(win >= 75 and r["ratio"] >= 1.2)})
             except Exception: continue
     return sorted(out, key=lambda x: x["win"], reverse=True)[:2]
 
-def parse_occ(sym):
-    m = re.match(r"^([A-Z]+)(\d{2})(\d{2})(\d{2})([CP])(\d{8})$", sym.strip().upper())
-    if not m: return None
-    t, yy, mm, dd, cp, st_raw = m.groups()
-    return {"ticker": t, "exp": f"20{yy}-{mm}-{dd}", "type": "CALL" if cp == "C" else "PUT", "strike": int(st_raw) / 1000.0}
+def smart_parse_contract(raw_text):
+    txt = raw_text.strip().upper()
+    if not txt: return None
+    m_occ = re.match(r"^([A-Z\^]+)(\d{2})(\d{2})(\d{2})([CP])(\d{8})$", txt.replace(" ", ""))
+    if m_occ:
+        t, yy, mm, dd, cp, st_raw = m_occ.groups()
+        return {"ticker": t, "exp": f"20{yy}-{mm}-{dd}", "type": "CALL" if cp == "C" else "PUT", "strike": int(st_raw) / 1000.0, "price": None}
+    parts = re.split(r"[\s/\-]+", txt)
+    ticker, opt_type, exp_str, strike, manual_price = None, "CALL", "", None, None
+    nums = []
+    for p in parts:
+        if p.isalpha() and len(p) >= 2 and p not in ["CALL", "PUT", "C", "P"] and not ticker: ticker = p
+        elif p in ["C", "CALL"]: opt_type = "CALL"
+        elif p in ["P", "PUT"]: opt_type = "PUT"
+        elif p.startswith("$"): manual_price = float(p[1:])
+        elif re.match(r"^\d{6}$", p):
+            d1, d2, d3 = p[:2], p[2:4], p[4:6]
+            if int(d1) > 12: exp_str = f"20{d1}-{d2}-{d3}"
+            elif int(d2) > 12: exp_str = f"20{d3}-{d1}-{d2}"
+            else: exp_str = f"20{d3}-{d2}-{d1}"
+        else:
+            try: nums.append(float(p))
+            except Exception: pass
+    if nums: strike = nums[0]
+    if len(nums) > 1 and manual_price is None: manual_price = nums[1]
+    if ticker and strike: return {"ticker": ticker, "exp": exp_str, "type": opt_type, "strike": strike, "price": manual_price}
+    return None
+
+def fetch_live_option_price(ticker, exp_str, opt_type, strike):
+    clean_t = "^GSPC" if ticker.upper() in ["SPX", "SPXW", "^GSPC"] else ticker.upper()
+    try:
+        tk = yf.Ticker(clean_t)
+        target_exp = exp_str if exp_str in tk.options else (tk.options[0] if tk.options else None)
+        if not target_exp: return None
+        chain = tk.option_chain(target_exp)
+        df = chain.calls if opt_type == "CALL" else chain.puts
+        row = df[df["strike"] == float(strike)]
+        if not row.empty: return round(float(row.iloc[0]["lastPrice"]), 2)
+    except Exception: pass
+    return None
 
 st.title("🟢 صائد الأوبشن الذكي • سهم برو")
-st.caption("فحص السوق سهم برو • ترشيح العقود الذهبية • كشف العقد الخارجي • استوكاستك")
+st.caption("فحص السوق سهم برو • سباكس SPX • ترشيح العقود الذهبية • كشف العقد بخانة واحدة")
 
 us_stocks = load_us_stocks()
 
 st.sidebar.header("⚙️ إعدادات الفلترة")
-min_dte = st.sidebar.slider("أقل مدة للعقد (أيام)", 1, 30, 5)
-max_dte = st.sidebar.slider("أقصى مدة للعقد (أيام)", 7, 90, 21)
-max_price = st.sidebar.number_input("أقصى سعر للعقد ($)", min_value=0.5, max_value=100.0, value=6.0, step=0.5)
+min_dte = st.sidebar.slider("أقل مدة للعقد (أيام)", 0, 30, 1)
+max_dte = st.sidebar.slider("أقصى مدة للعقد (أيام)", 5, 90, 21)
+max_price = st.sidebar.number_input("أقصى سعر للعقد ($)", min_value=0.5, max_value=200.0, value=15.0, step=0.5)
 min_win = st.sidebar.slider("أقل نسبة نجاح (%)", 50, 90, 60)
 
 tab_sahm, tab_ext = st.tabs(["📡 فحص السوق (سهم برو)", "🔬 كشف العقد الخارجي"])
 
 with tab_sahm:
-    st.caption(f"📚 قاعدة البيانات: {len(us_stocks):,} شركة وصندوق في السوق الأمريكي")
-    sec = st.selectbox("اختر قائمة الفحص أو ابحث في السوق الأمريكي:", ["🔥 الأسهم القيادية", "🔍 بحث واختيار حر من السوق الأمريكي", "📈 المؤشرات", "💎 الأسهم النشطة"])
-    def_s = [s for s in us_stocks if s.startswith(("NVDA -", "TSLA -", "AAPL -", "AMD -"))]
-    picked = st.multiselect("اختر الشركات:", options=us_stocks, default=def_s) if sec.startswith("🔍") else []
-    t_map = {"🔍": [x.split(" - ")[0].strip() for x in picked], "🔥": ["NVDA", "TSLA", "AAPL", "AMD", "META", "MSFT", "AMZN", "GOOGL"], "📈": ["SPY", "QQQ", "IWM", "DIA", "SMH", "TQQQ"], "💎": ["PLTR", "COIN", "SMCI", "SOFI", "MARA", "ARM", "MU", "BABA"]}
-    tickers = t_map.get(sec[0], ["NVDA", "TSLA", "AAPL"])
+    st.caption(f"📚 قاعدة البيانات محدثة: {len(us_stocks):,} شركة ومؤشر في السوق الأمريكي (تشمل سباكس SPX)")
+    sec = st.selectbox("اختر قائمة الفحص أو ابحث في جميع الشركات:", ["🎯 سباكس والمؤشرات (SPX, SPY, QQQ, IWM)", "🔥 الأسهم القيادية (NVDA, TSLA, AAPL, AMD, META, MSFT, AMZN)", "🔍 بحث واختيار حر من جميع شركات السوق الأمريكي", "💎 الأسهم النشطة (PLTR, COIN, SMCI, SOFI, MARA, ARM, MU)"])
+    def_s = [s for s in us_stocks if s.startswith(("^GSPC", "SPY -", "NVDA -", "TSLA -"))]
+    picked = st.multiselect("ابحث واختر أي شركة أو مؤشر:", options=us_stocks, default=def_s) if sec.startswith("🔍") else []
+    t_map = {"🎯": ["SPX", "SPY", "QQQ", "IWM"], "🔥": ["NVDA", "TSLA", "AAPL", "AMD", "META", "MSFT", "AMZN"], "🔍": [x.split(" - ")[0].replace("^GSPC", "SPX").strip() for x in picked], "💎": ["PLTR", "COIN", "SMCI", "SOFI", "MARA", "ARM", "MU"]}
+    tickers = t_map.get(sec[0], ["SPX", "SPY", "NVDA"])
 
     b1, b2 = st.columns([3, 1])
     scan_now = b1.button("🚀 ابدأ فحص السوق سهم برو", type="primary", use_container_width=True)
@@ -121,8 +159,8 @@ with tab_sahm:
 
     st.subheader("🏆 العقود الذهبية المرشحة")
     contracts = st.session_state.get("c_list", None)
-    if contracts is None: st.info("👆 اضغط على زر (ابدأ فحص السوق سهم برو) بالأعلى لاستخراج العقود الذهبية.")
-    if contracts == []: st.warning("لا توجد عقود تطابق شروط الفلترة حالياً.")
+    if contracts is None: st.info("👆 اضغط على زر (ابدأ فحص السوق سهم برو) بالأعلى لاستخراج عقود سباكس والأسهم الذهبية.")
+    if contracts == []: st.warning("لا توجد عقود تطابق شروط الفلترة حالياً. جرب زيادة أقصى سعر للعقد من القائمة الجانبية.")
     for c in (contracts or []):
         box = st.container(border=True)
         ico = "🟢" if c["type"] == "CALL" else "🔴"
@@ -132,38 +170,3 @@ with tab_sahm:
         m1, m2, m3 = box.columns(3)
         m1.metric("سعر العقد", f"${c['price']}", f"التكلفة: ${round(c['price']*100, 1)}")
         m2.metric("الهدف (+35%)", f"${c['target']}")
-        m3.metric("الوقف (-30%)", f"${c['stop']}")
-        box.write(f"📅 **الانتهاء:** {c['exp']} ({c['dte']} يوم) | **الحجم:** {c['vol']} | **IV:** {c['iv']}%")
-        box.code(c["sym"], language=None)
-        box.link_button(f"📲 فتح {c['ticker']} في منصة سهم", "https://sahmcapital.com" + c["ticker"] + ".US", use_container_width=True)
-
-    st.divider()
-    st.subheader("📊 حالة الأسهم والمؤشرات (الاستوكاستك)")
-    stocks_res = st.session_state.get("s_list", None)
-    for s in (stocks_res or []):
-        sb = st.container(border=True)
-        ca, cb = sb.columns([3, 1])
-        ca.markdown(f"**{s['ticker']}** (${s['price']})")
-        if s["trend"] == "CALL": cb.success("🟢 CALL")
-        if s["trend"] == "PUT": cb.error("🔴 PUT")
-        if s["trend"] == "NEUTRAL": cb.info("⚪ عرضي")
-        sb.caption(f"{s['reason']} | استوكاستك %K={s['k']} / %D={s['d']} | RSI={s['rsi']}")
-
-with tab_ext:
-    st.subheader("🔬 كشف وتحليل العقد الخارجي")
-    st.caption("ألصق رمز العقد المنسوخ من منصة سهم أو اختر السهم وأدخل بيانات العقد لفحصه:")
-    occ = st.text_input("لصق رمز العقد الخارجي (مثال: NVDA261218C00145000):")
-    p = parse_occ(occ) if occ else None
-    if p: st.success(f"تم التعرف على العقد: **{p['ticker']}** | **{p['type']}** | سترايك **${p['strike']}** | ينتهي **{p['exp']}**")
-    sel = st.selectbox("أو اختر الشركة من السوق الأمريكي:", options=us_stocks, index=0)
-    def_t = p["ticker"] if p else sel.split(" - ")[0].strip()
-    def_idx = (0 if p["type"] == "CALL" else 1) if p else 0
-    def_str = float(p["strike"]) if p else 140.0
-    col1, col2 = st.columns(2)
-    c_type = col1.selectbox("نوع العقد:", ["CALL", "PUT"], index=def_idx)
-    c_entry = col1.number_input("سعر العقد في سهم ($):", min_value=0.05, value=2.50, step=0.05)
-    c_strike = col2.number_input("سعر التنفيذ (Strike):", min_value=0.5, value=def_str, step=0.5)
-    c_qty = col2.number_input("عدد العقود:", min_value=1, value=1, step=1)
-    if st.button("🔍 اكشف على العقد واحسب نسبة النجاح", type="primary", use_container_width=True):
-        res = analyze_stock(def_t)
-        if not res: st.error("تعذر جلب بيانات السهم حالياً.")
