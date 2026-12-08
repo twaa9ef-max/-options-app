@@ -6,9 +6,11 @@ from datetime import datetime
 
 st.set_page_config(page_title="صائد الأوبشن - منصة سهم", page_icon="🟢", layout="centered", initial_sidebar_state="collapsed")
 
-def build_sahm_url(ticker):
+def get_sahm_links(ticker):
     clean = "SPY" if ticker.upper() in ["SPX", "SPXW", "^GSPC"] else ticker.upper()
-    return "/".join(["https:/", "https://sahmcapital.com", "quote", f"{clean}.US"])
+    app_link = "sahm://quote/stock?symbol=" + clean + ".US"
+    web_link = "https://sahmcapital.com" + clean + ".US"
+    return app_link, web_link
 
 @st.cache_data(ttl=86400)
 def get_stocks():
@@ -34,8 +36,7 @@ def get_stock_info(ticker):
         d = df["Close"].diff()
         rs = d.where(d > 0, 0).rolling(14).mean() / (-d.where(d < 0, 0)).rolling(14).mean()
         df["RSI"] = 100 - (100 / (1 + rs))
-        last = df.iloc[-1]
-        prev = df.iloc[-2]
+        last, prev = df.iloc[-1], df.iloc[-2]
         p = round(float(last["Close"]), 2)
         chg = round(float(((last["Close"] - prev["Close"]) / prev["Close"]) * 100), 2)
         rsi = round(float(last["RSI"]), 1)
@@ -61,12 +62,9 @@ def scan_best_contracts(data, d1, d2, mp, opt_filter):
                         df["spr"] = round(df["ask"] - df["bid"], 2)
                         df = df.sort_values(by=["volume", "rat"], ascending=False).head(2)
                         for _, r in df.iterrows():
-                            trend_bonus = 20 if data["tr"] == tp else 0
-                            liq_score = 25 if r["rat"] >= 1.5 else 15
-                            spr_score = 15 if r["spr"] <= 0.15 else 5
-                            win = min(95, 35 + trend_bonus + liq_score + spr_score)
+                            win = min(95, 35 + (20 if data["tr"] == tp else 0) + (25 if r["rat"] >= 1.5 else 15) + (15 if r["spr"] <= 0.15 else 5))
                             ep = round(float(r["lastPrice"]), 2)
-                            out.append({"sym": r["contractSymbol"], "t": data["t"], "sp": data["p"], "tr": tp, "st": float(r["strike"]), "exp": exp, "dte": dte, "p": ep, "tgt": round(ep * 1.35, 2), "stp": round(ep * 0.70, 2), "vol": int(r["volume"]), "rat": float(r["rat"]), "win": int(win)})
+                            out.append({"sym": r["contractSymbol"], "t": data["t"], "sp": data["p"], "tr": tp, "st": float(r["strike"]), "exp": exp, "dte": dte, "p": ep, "tgt1": round(ep * 1.30, 2), "tgt2": round(ep * 1.60, 2), "stp": round(ep * 0.70, 2), "vol": int(r["volume"]), "rat": float(r["rat"]), "win": int(win)})
             except Exception:
                 continue
     return sorted(out, key=lambda x: (x["win"], x["vol"]), reverse=True)[:4]
@@ -159,23 +157,22 @@ with t1:
         st.warning("لم يتم العثور على عقود ضمن نطاق السعر والأيام المحدد في القائمة الجانبية.")
     for c in (contracts or []):
         bx = st.container(border=True)
-        if c["tr"] == "CALL":
-            bx.success(f"🟢 CALL | {c['t']} (${c['sp']}) — سترايك ${c['st']}")
-        else:
-            bx.error(f"🔴 PUT | {c['t']} (${c['sp']}) — سترايك ${c['st']}")
+        bx.success(f"🟢 CALL | {c['t']} (${c['sp']}) — سترايك ${c['st']}") if c["tr"] == "CALL" else bx.error(f"🔴 PUT | {c['t']} (${c['sp']}) — سترايك ${c['st']}")
         m1, m2, m3, m4 = bx.columns(4)
         m1.metric("نسبة النجاح", f"{c['win']}%")
-        m2.metric("سعر العقد", f"${c['p']}")
-        m3.metric("الهدف", f"${c['tgt']}")
-        m4.metric("الوقف", f"${c['stp']}")
-        bx.caption(f"💰 التكلفة ({qty} عقد): ${round(c['p']*100*qty, 1)} | 📅 الانتهاء: {c['exp']} ({c['dte']} يوم) | 📊 الحجم: {c['vol']} | 🔥 السيولة: {c['rat']}x")
+        m2.metric("سعر الدخول", f"${c['p']}")
+        m3.metric("الهدف 1 (+30%)", f"${c['tgt1']}")
+        m4.metric("الوقف (-30%)", f"${c['stp']}")
+        bx.caption(f"🎯 الهدف 2 (+60%): ${c['tgt2']} | 💰 التكلفة ({qty} عقد): ${round(c['p']*100*qty, 1)} | 📅 الانتهاء: {c['exp']} ({c['dte']} يوم) | 📊 الحجم: {c['vol']}")
         bx.code(c["sym"], language=None)
-        bx.link_button(f"📲 فتح {c['t']} في منصة سهم", build_sahm_url(c["t"]), use_container_width=True)
+        app_u, web_u = get_sahm_links(c["t"])
+        b_app, b_web = bx.columns(2)
+        b_app.link_button(f"📲 فتح في تطبيق سهم", app_u, use_container_width=True)
+        b_web.link_button(f"🌐 صفحة {c['t']} في سهم", web_u, use_container_width=True)
 
 with t2:
     st.subheader("🔬 كشف العقد الخارجي (خانة واحدة)")
-    st.caption("اكتب الرمز والتاريخ والنوع والسترايك والسعر الاختياري في سطر واحد")
-    raw = st.text_input("📝 بيانات العقد:", placeholder="مثال: SPX 181226 C 6000 12.5 أو NVDA 201226 C 145")
+    raw = st.text_input("📝 بيانات العقد (الرمز + التاريخ + النوع + السترايك + السعر):", placeholder="مثال: SPX 181226 C 6000 12.5 أو CBRS 111226 C 120")
     if st.button("🔍 اكشف على العقد الآن", type="primary", use_container_width=True):
         p = parse_one(raw)
         if not p:
@@ -187,9 +184,6 @@ with t2:
             else:
                 ep = p["p"] if p["p"] else (live_opt(p["t"], p["exp"], p["tr"], p["st"]) or 2.50)
                 ok = (res["tr"] == p["tr"])
-                prb = 82 if ok else 52
+                prb = 84 if ok else 52
                 bx2 = st.container(border=True)
-                if p["tr"] == "CALL":
-                    bx2.success(f"🟢 عقد CALL | {p['t']} (${res['p']}) — سترايك ${p['st']}")
-                else:
-                    bx2.error(f"🔴 عقد PUT | {p['t']} (${res['p']}) — سترايك ${p['st']}")
+                bx2.success(f"🟢 عقد CALL | {p['t']} (${res['p']}) — سترايك ${p['st']}") if p["tr"] == "CALL" else bx2.error(f"🔴 عقد PUT | {p['t']} (${res['p']}) — سترايك ${p['st']}")
