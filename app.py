@@ -11,11 +11,14 @@ def sahm_app_url(t):
     return "sahm://quote/stock?symbol=" + c + ".US"
 
 def format_sahm_search(ticker, exp_str, opt_type, strike):
-    t = "SPX" if ticker.upper() in ["SPX", "SPXW", "^GSPC"] else ticker.upper()
-    yymmdd = exp_str.replace("-", "")[2:] if exp_str else ""
+    t = "SPXW" if ticker.upper() in ["SPX", "SPXW", "^GSPC"] else ticker.upper()
+    ddmmyy = ""
+    if exp_str and len(exp_str) == 10:
+        yyyy, mm, dd = exp_str.split("-")
+        ddmmyy = f"{dd}{mm}{yyyy[2:]}"
     cp = "C" if opt_type == "CALL" else "P"
     st_clean = int(strike) if float(strike).is_integer() else strike
-    return f"{t} {yymmdd} {st_clean}{cp}".strip()
+    return f"{t} {ddmmyy} {cp} {st_clean}".strip()
 
 @st.cache_data(ttl=86400)
 def get_stocks():
