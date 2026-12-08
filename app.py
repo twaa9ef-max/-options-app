@@ -37,36 +37,35 @@ def get_info(t):
         d = df["Close"].diff()
         rs = d.where(d > 0, 0).rolling(14).mean() / (-d.where(d < 0, 0)).rolling(14).mean()
         df["RSI"] = 100 - (100 / (1 + rs))
-        last, prev = df.iloc[-1], df.iloc[-2]
+        last = df.iloc[-1]
         p = round(float(last["Close"]), 2)
-        chg = round(float(((last["Close"] - prev["Close"]) / prev["Close"]) * 100), 2)
         rsi = round(float(last["RSI"]), 1)
         tr = "CALL" if float(last["E9"]) >= float(last["E21"]) else "PUT"
-        return {"t": t.upper(), "yt": yt, "p": p, "chg": chg, "rsi": rsi, "tr": tr, "exps": tk.options}
+        return {"t": t.upper(), "yt": yt, "p": p, "rsi": rsi, "tr": tr, "exps": tk.options}
     except Exception:
         return None
 
 @st.cache_data(ttl=180)
-def scan_opts(data, d1, d2, mp, flt):
+def scan_opts(data, flt):
     out, today, tk = [], datetime.now().date(), yf.Ticker(data["yt"])
     tps = ["CALL", "PUT"] if flt == "الكل (CALL و PUT)" else [flt]
-    for exp in data["exps"]:
+    for exp in data["exps"][:6]:
         dte = (datetime.strptime(exp, "%Y-%m-%d").date() - today).days
-        if d1 <= dte <= d2:
+        if 0 <= dte <= 30:
             try:
                 ch = tk.option_chain(exp)
                 for tp in tps:
                     df = ch.calls if tp == "CALL" else ch.puts
-                    df = df[(df["lastPrice"] > 0.15) & (df["lastPrice"] <= mp) & (df["volume"] >= 10) & (df["openInterest"] >= 10)].copy()
+                    df = df[(df["lastPrice"] > 0.15) & (df["volume"] >= 10)].copy()
                     if not df.empty:
-                        df["rat"] = round(df["volume"] / df["openInterest"], 2)
-                        df["spr"] = round(df["ask"] - df["bid"], 2)
+                        df["oi_safe"] = df["openInterest"].replace(0, 1)
+                        df["rat"] = round(df["volume"] / df["oi_safe"], 2)
                         df = df.sort_values(by=["volume", "rat"], ascending=False).head(2)
                         for _, r in df.iterrows():
-                            win = min(95, 35 + (20 if data["tr"] == tp else 0) + (25 if r["rat"] >= 1.5 else 15) + (15 if r["spr"] <= 0.15 else 5))
+                            win = min(95, 45 + (20 if data["tr"] == tp else 0) + (20 if r["rat"] >= 1.2 else 10) + (10 if r["volume"] >= 100 else 5))
                             ep = round(float(r["lastPrice"]), 2)
                             st_v = int(r["strike"]) if float(r["strike"]).is_integer() else float(r["strike"])
-                            out.append({"t": data["t"], "sp": data["p"], "tr": tp, "st": st_v, "exp": exp, "dte": dte, "p": ep, "t1": round(ep * 1.30, 2), "t2": round(ep * 1.60, 2), "stp": round(ep * 0.70, 2), "vol": int(r["volume"]), "rat": float(r["rat"]), "win": int(win)})
+                            out.append({"t": data["t"], "sp": data["p"], "tr": tp, "st": st_v, "exp": exp, "dte": dte, "p": ep, "t1": round(ep * 1.30, 2), "t2": round(ep * 1.60, 2), "stp": round(ep * 0.70, 2), "vol": int(r["volume"]), "win": int(win)})
             except Exception:
                 continue
     return sorted(out, key=lambda x: (x["win"], x["vol"]), reverse=True)[:4]
@@ -122,12 +121,6 @@ def live_opt(t, exp, tr, st_val):
 st.title("🟢 صائد الأوبشن • تطبيق سهم")
 stocks = get_stocks()
 
-with st.sidebar:
-    d1 = st.slider("أقل مدة (أيام)", 0, 30, 1)
-    d2 = st.slider("أقصى مدة (أيام)", 1, 90, 14)
-    mp = st.number_input("أقصى سعر ($)", 0.5, 300.0, 30.0, 0.5)
-    qty = st.number_input("عدد العقود", 1, 100, 1, 1)
-
 t1, t2 = st.tabs(["📡 فحص السوق (سهم برو)", "🔬 كشف العقد الخارجي"])
 
 with t1:
@@ -143,7 +136,7 @@ with t1:
             br.progress((i + 1) / len(tks))
             inf = get_info(tk)
             if inf:
-                cl.extend(scan_opts(inf, d1, d2, mp, flt))
+                cl.extend(scan_opts(inf, flt))
         br.empty()
         st.session_state["cl"] = sorted(cl, key=lambda x: (x["win"], x["vol"]), reverse=True)
     if c2.button("🔄 تحديث", use_container_width=True):
@@ -159,10 +152,10 @@ with t1:
         m2.metric("هدف 1", f"${c['t1']}")
         m3.metric("هدف 2", f"${c['t2']}")
         m4.metric("الوقف", f"${c['stp']}")
-        bx.write(f"📅 **التاريخ:** `{c['exp']}` ({c['dte']} يوم) | 🎯 **السترايك:** `${c['st']} {c['tr']}` | 💰 **التكلفة ({qty}):** `${round(c['p']*100*qty, 1)}`")
+        bx.write(f"📅 **التاريخ:** `{c['exp']}` ({c['dte']} يوم) | 🎯 **السترايك:** `${c['st']} {c['tr']}` | 💰 **التكلفة:** `${round(c['p']*100, 1)}`")
         col_cp, col_op = bx.columns([1, 2])
         col_cp.code(clean_ticker(c["t"]), language=None)
-        col_op.link_button(f"📲 افتح سهم وابحث عن {clean_ticker(c['t'])}", sahm_app_url(c["t"]), use_container_width=True)
+        col_op.link_button(f"📲 افتح سهم ({clean_ticker(c['t'])})", sahm_app_url(c["t"]), use_container_width=True)
 
 with t2:
     raw = st.text_input("📝 بيانات العقد (الرمز + التاريخ + النوع + السترايك + السعر):", placeholder="SPX 181226 C 6000 12.5")
@@ -188,5 +181,7 @@ with t2:
                 c2.metric("هدف 1", f"${round(ep*1.30, 2)}")
                 c3.metric("هدف 2", f"${round(ep*1.60, 2)}")
                 c4.metric("الوقف", f"${round(ep*0.70, 2)}")
-                bx2.write(f"📅 **التاريخ:** `{p['exp'] or 'الأقرب'}` | 🎯 **السترايك:** `${p['st']} {p['tr']}` | 💰 **التكلفة ({qty}):** `${round(ep*100*qty, 1)}`")
+                bx2.write(f"📅 **التاريخ:** `{p['exp'] or 'الأقرب'}` | 🎯 **السترايك:** `${p['st']} {p['tr']}` | 💰 **التكلفة:** `${round(ep*100, 1)}`")
                 col_cp2, col_op2 = bx2.columns([1, 2])
+                col_cp2.code(clean_ticker(p["t"]), language=None)
+                col_op2.link_button(f"📲 افتح سهم ({clean_ticker(p['t'])})", sahm_app_url(p["t"]), use_container_width=True)
