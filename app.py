@@ -10,7 +10,7 @@ def sahm_app_url(t):
     c = "SPX" if t.upper() in ["SPX", "SPXW", "^GSPC"] else t.upper()
     return "sahm://quote/stock?symbol=" + c + ".US"
 
-def clean_ticker_for_sahm(t):
+def clean_ticker(t):
     return "SPX" if t.upper() in ["SPX", "SPXW", "^GSPC"] else t.upper()
 
 @st.cache_data(ttl=86400)
@@ -65,7 +65,8 @@ def scan_opts(data, d1, d2, mp, flt):
                         for _, r in df.iterrows():
                             win = min(95, 35 + (20 if data["tr"] == tp else 0) + (25 if r["rat"] >= 1.5 else 15) + (15 if r["spr"] <= 0.15 else 5))
                             ep = round(float(r["lastPrice"]), 2)
-                            out.append({"t": data["t"], "sp": data["p"], "tr": tp, "st": float(r["strike"]), "exp": exp, "dte": dte, "p": ep, "t1": round(ep * 1.30, 2), "t2": round(ep * 1.60, 2), "stp": round(ep * 0.70, 2), "vol": int(r["volume"]), "rat": float(r["rat"]), "win": int(win)})
+                            st_v = int(r["strike"]) if float(r["strike"]).is_integer() else float(r["strike"])
+                            out.append({"t": data["t"], "sp": data["p"], "tr": tp, "st": st_v, "exp": exp, "dte": dte, "p": ep, "t1": round(ep * 1.30, 2), "t2": round(ep * 1.60, 2), "stp": round(ep * 0.70, 2), "vol": int(r["volume"]), "rat": float(r["rat"]), "win": int(win)})
             except Exception:
                 continue
     return sorted(out, key=lambda x: (x["win"], x["vol"]), reverse=True)[:4]
@@ -98,7 +99,8 @@ def parse_one(raw):
             except Exception:
                 pass
     if t and nums:
-        return {"t": t, "exp": exp, "tr": tr, "st": nums[0], "p": pr if pr else (nums[1] if len(nums) > 1 else None)}
+        st_v = int(nums[0]) if float(nums[0]).is_integer() else nums[0]
+        return {"t": t, "exp": exp, "tr": tr, "st": st_v, "p": pr if pr else (nums[1] if len(nums) > 1 else None)}
     return None
 
 def live_opt(t, exp, tr, st_val):
@@ -151,15 +153,16 @@ with t1:
     for c in (st.session_state.get("cl") or []):
         bx = st.container(border=True)
         head_fn = bx.success if c["tr"] == "CALL" else bx.error
-        head_fn(f"{'🟢 CALL' if c['tr']=='CALL' else '🔴 PUT'} | {c['t']} (${c['sp']}) — سترايك ${c['st']}")
+        head_fn(f"{'🟢 CALL' if c['tr']=='CALL' else '🔴 PUT'} | {c['t']} (${c['sp']}) — سترايك ${c['st']} | نجاح {c['win']}%")
         m1, m2, m3, m4 = bx.columns(4)
-        m1.metric("نسبة النجاح", f"{c['win']}%")
-        m2.metric("الدخول", f"${c['p']}")
-        m3.metric("الهدف 1", f"${c['t1']}")
+        m1.metric("الدخول", f"${c['p']}")
+        m2.metric("هدف 1", f"${c['t1']}")
+        m3.metric("هدف 2", f"${c['t2']}")
         m4.metric("الوقف", f"${c['stp']}")
-        bx.write(f"📅 **التاريخ:** `{c['exp']}` ({c['dte']} يوم) | 🎯 **هدف 2:** `${c['t2']}` | 💰 **التكلفة ({qty}):** `${round(c['p']*100*qty, 1)}`")
-        bx.code(clean_ticker_for_sahm(c["t"]), language=None)
-        bx.link_button("📲 فتح تطبيق سهم", sahm_app_url(c["t"]), use_container_width=True)
+        bx.write(f"📅 **التاريخ:** `{c['exp']}` ({c['dte']} يوم) | 🎯 **السترايك:** `${c['st']} {c['tr']}` | 💰 **التكلفة ({qty}):** `${round(c['p']*100*qty, 1)}`")
+        col_cp, col_op = bx.columns([1, 2])
+        col_cp.code(clean_ticker(c["t"]), language=None)
+        col_op.link_button(f"📲 افتح سهم وابحث عن {clean_ticker(c['t'])}", sahm_app_url(c["t"]), use_container_width=True)
 
 with t2:
     raw = st.text_input("📝 بيانات العقد (الرمز + التاريخ + النوع + السترايك + السعر):", placeholder="SPX 181226 C 6000 12.5")
@@ -177,14 +180,13 @@ with t2:
                 prb = 84 if ok else 52
                 bx2 = st.container(border=True)
                 h2 = bx2.success if p["tr"] == "CALL" else bx2.error
-                h2(f"{'🟢 عقد CALL' if p['tr']=='CALL' else '🔴 عقد PUT'} | {p['t']} (${res['p']}) — سترايك ${p['st']}")
+                h2(f"{'🟢 CALL' if p['tr']=='CALL' else '🔴 PUT'} | {p['t']} (${res['p']}) — سترايك ${p['st']} | نجاح {prb}%")
                 msg_fn = bx2.info if ok else bx2.warning
-                msg_fn(f"{'✅ متوافق مع الاتجاه' if ok else '⚠️ يعاكس الاتجاه ('+res['tr']+')'} — نسبة النجاح: {prb}%")
+                msg_fn(f"{'✅ متوافق مع الاتجاه' if ok else '⚠️ يعاكس الاتجاه ('+res['tr']+')'} • مؤشر RSI: {res['rsi']}")
                 c1, c2, c3, c4 = bx2.columns(4)
                 c1.metric("الدخول", f"${ep}")
-                c2.metric("الهدف 1", f"${round(ep*1.30, 2)}")
-                c3.metric("الهدف 2", f"${round(ep*1.60, 2)}")
+                c2.metric("هدف 1", f"${round(ep*1.30, 2)}")
+                c3.metric("هدف 2", f"${round(ep*1.60, 2)}")
                 c4.metric("الوقف", f"${round(ep*0.70, 2)}")
-                bx2.write(f"📅 **التاريخ:** `{p['exp'] or 'الأقرب'}` | 💰 **التكلفة ({qty}):** `${round(ep*100*qty, 1)}` | **RSI:** `{res['rsi']}`")
-                bx2.code(clean_ticker_for_sahm(p["t"]), language=None)
-                bx2.link_button("📲 فتح تطبيق سهم", sahm_app_url(p["t"]), use_container_width=True)
+                bx2.write(f"📅 **التاريخ:** `{p['exp'] or 'الأقرب'}` | 🎯 **السترايك:** `${p['st']} {p['tr']}` | 💰 **التكلفة ({qty}):** `${round(ep*100*qty, 1)}`")
+                col_cp2, col_op2 = bx2.columns([1, 2])
