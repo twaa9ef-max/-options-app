@@ -6,11 +6,15 @@ from datetime import datetime
 
 st.set_page_config(page_title="صائد الأوبشن - منصة سهم", page_icon="🟢", layout="centered", initial_sidebar_state="collapsed")
 
+def build_sahm_url(ticker):
+    clean = "SPY" if ticker.upper() in ["SPX", "SPXW", "^GSPC"] else ticker.upper()
+    return "/".join(["https:/", "https://sahmcapital.com", "quote", f"{clean}.US"])
+
 @st.cache_data(ttl=86400)
 def get_stocks():
     top = ["^GSPC - SPX (سباكس)", "SPY - S&P 500", "QQQ - Nasdaq 100", "NVDA - NVIDIA", "TSLA - Tesla", "AAPL - Apple", "AMD - AMD", "META - Meta", "AMZN - Amazon", "MSFT - Microsoft", "GOOGL - Alphabet", "PLTR - Palantir", "COIN - Coinbase", "SMCI - Super Micro", "ARM - Arm Holdings", "AVGO - Broadcom", "MU - Micron", "INTC - Intel", "SOFI - SoFi", "MARA - Marathon", "BABA - Alibaba", "NIO - NIO"]
     try:
-        r = requests.get("https://sec.gov", headers={"User-Agent": "SahmPro/1.0"}, timeout=5)
+        r = requests.get("https://sec.gov", headers={"User-Agent": "SahmPro/2.0"}, timeout=5)
         if r.status_code == 200:
             return top + sorted(list(set([f"{v['ticker']} - {v['title']}" for v in r.json().values()])))
     except Exception:
@@ -31,10 +35,12 @@ def get_stock_info(ticker):
         rs = d.where(d > 0, 0).rolling(14).mean() / (-d.where(d < 0, 0)).rolling(14).mean()
         df["RSI"] = 100 - (100 / (1 + rs))
         last = df.iloc[-1]
-        p, rsi = round(float(last["Close"]), 2), round(float(last["RSI"]), 1)
-        e9, e21 = float(last["E9"]), float(last["E21"])
-        tr = "CALL" if e9 >= e21 else "PUT"
-        return {"t": ticker.upper(), "yt": yt, "p": p, "rsi": rsi, "tr": tr, "exps": tk.options}
+        prev = df.iloc[-2]
+        p = round(float(last["Close"]), 2)
+        chg = round(float(((last["Close"] - prev["Close"]) / prev["Close"]) * 100), 2)
+        rsi = round(float(last["RSI"]), 1)
+        tr = "CALL" if float(last["E9"]) >= float(last["E21"]) else "PUT"
+        return {"t": ticker.upper(), "yt": yt, "p": p, "chg": chg, "rsi": rsi, "tr": tr, "exps": tk.options}
     except Exception:
         return None
 
@@ -100,24 +106,28 @@ def live_opt(t, exp, tr, st_val):
     yt = "^GSPC" if t.upper() in ["SPX", "SPXW", "^GSPC"] else t.upper()
     try:
         tk = yf.Ticker(yt)
-        tg = exp if exp in tk.options else (tk.options[0] if tk.options else None)
-        if tg:
-            ch = tk.option_chain(tg)
-            df = ch.calls if tr == "CALL" else ch.puts
-            row = df[df["strike"] == float(st_val)]
-            if not row.empty:
-                return round(float(row.iloc[0]["lastPrice"]), 2)
+        if not tk.options:
+            return None
+        tg = exp if exp in tk.options else min(tk.options, key=lambda x: abs((datetime.strptime(x, "%Y-%m-%d") - datetime.strptime(exp, "%Y-%m-%d")).days)) if exp else tk.options[0]
+        ch = tk.option_chain(tg)
+        df = ch.calls if tr == "CALL" else ch.puts
+        row = df[df["strike"] == float(st_val)]
+        if not row.empty:
+            return round(float(row.iloc[0]["lastPrice"]), 2)
     except Exception:
         pass
     return None
 
 st.title("🟢 صائد الأوبشن • منصة سهم")
+st.caption("فحص السوق الأمريكي وسباكس • كشف العقد الخارجي • ربط مباشر مع منصة سهم")
 stocks = get_stocks()
 
 with st.sidebar:
-    d1 = st.slider("أقل مدة (أيام)", 0, 30, 1)
-    d2 = st.slider("أقصى مدة (أيام)", 1, 90, 14)
+    st.header("⚙️ إعدادات الفحص والحاسبة")
+    d1 = st.slider("أقل مدة للعقد (أيام)", 0, 30, 1)
+    d2 = st.slider("أقصى مدة للعقد (أيام)", 1, 90, 14)
     mp = st.number_input("أقصى سعر للعقد ($)", 0.5, 300.0, 30.0, 0.5)
+    qty = st.number_input("عدد العقود لحساب التكلفة", 1, 100, 1, 1)
 
 t1, t2 = st.tabs(["📡 فحص السوق (سهم برو)", "🔬 كشف العقد الخارجي"])
 
@@ -158,21 +168,22 @@ with t1:
         m2.metric("سعر العقد", f"${c['p']}")
         m3.metric("الهدف", f"${c['tgt']}")
         m4.metric("الوقف", f"${c['stp']}")
-        bx.caption(f"💰 التكلفة في سهم: ${round(c['p']*100, 1)} | 📅 الانتهاء: {c['exp']} ({c['dte']} يوم) | 📊 الحجم: {c['vol']} | 🔥 السيولة: {c['rat']}x")
+        bx.caption(f"💰 التكلفة ({qty} عقد): ${round(c['p']*100*qty, 1)} | 📅 الانتهاء: {c['exp']} ({c['dte']} يوم) | 📊 الحجم: {c['vol']} | 🔥 السيولة: {c['rat']}x")
         bx.code(c["sym"], language=None)
-        bx.link_button(f"📲 فتح {c['t']} في منصة سهم", "https://sahmcapital.com" + c["t"] + ".US", use_container_width=True)
+        bx.link_button(f"📲 فتح {c['t']} في منصة سهم", build_sahm_url(c["t"]), use_container_width=True)
 
 with t2:
     st.subheader("🔬 كشف العقد الخارجي (خانة واحدة)")
-    raw = st.text_input("أدخل الرمز والتاريخ والنوع والسترايك والسعر:", placeholder="SPX 181226 C 6000 12.5")
+    st.caption("اكتب الرمز والتاريخ والنوع والسترايك والسعر الاختياري في سطر واحد")
+    raw = st.text_input("📝 بيانات العقد:", placeholder="مثال: SPX 181226 C 6000 12.5 أو NVDA 201226 C 145")
     if st.button("🔍 اكشف على العقد الآن", type="primary", use_container_width=True):
         p = parse_one(raw)
         if not p:
-            st.error("اكتب البيانات هكذا: SPX 181226 C 6000 12.5")
+            st.error("⚠️ الصيغة غير واضحة. اكتب البيانات هكذا: SPX 181226 C 6000 12.5")
         else:
             res = get_stock_info(p["t"])
             if not res:
-                st.error("تعذر جلب بيانات السهم.")
+                st.error(f"تعذر جلب بيانات ({p['t']}) من السوق.")
             else:
                 ep = p["p"] if p["p"] else (live_opt(p["t"], p["exp"], p["tr"], p["st"]) or 2.50)
                 ok = (res["tr"] == p["tr"])
@@ -182,13 +193,3 @@ with t2:
                     bx2.success(f"🟢 عقد CALL | {p['t']} (${res['p']}) — سترايك ${p['st']}")
                 else:
                     bx2.error(f"🔴 عقد PUT | {p['t']} (${res['p']}) — سترايك ${p['st']}")
-                if ok:
-                    bx2.info(f"✅ نسبة النجاح: {prb}% — العقد متوافق مع اتجاه السهم ({res['tr']})")
-                else:
-                    bx2.warning(f"⚠️ نسبة النجاح: {prb}% — تنبيه: اتجاه السهم الحالي ({res['tr']}) يعاكس العقد")
-                c1, c2, c3, c4 = bx2.columns(4)
-                c1.metric("سعر العقد", f"${ep}")
-                c2.metric("التكلفة", f"${round(ep*100, 1)}")
-                c3.metric("الهدف (+35%)", f"${round(ep*1.35, 2)}")
-                c4.metric("الوقف (-30%)", f"${round(ep*0.70, 2)}")
-                bx2.caption(f"📅 تاريخ الانتهاء: {p['exp'] or 'الأقرب'} | مؤشر RSI: {res['rsi']}")
