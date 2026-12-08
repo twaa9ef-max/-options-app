@@ -10,6 +10,13 @@ def sahm_app_url(t):
     c = "SPX" if t.upper() in ["SPX", "SPXW", "^GSPC"] else t.upper()
     return "sahm://quote/stock?symbol=" + c + ".US"
 
+def format_sahm_search(ticker, exp_str, opt_type, strike):
+    t = "SPX" if ticker.upper() in ["SPX", "SPXW", "^GSPC"] else ticker.upper()
+    yymmdd = exp_str.replace("-", "")[2:] if exp_str else ""
+    cp = "C" if opt_type == "CALL" else "P"
+    st_clean = int(strike) if float(strike).is_integer() else strike
+    return f"{t} {yymmdd} {st_clean}{cp}".strip()
+
 @st.cache_data(ttl=86400)
 def get_stocks():
     top = ["^GSPC - SPX (سباكس)", "SPY - S&P 500", "QQQ - Nasdaq 100", "NVDA - NVIDIA", "TSLA - Tesla", "AAPL - Apple", "AMD - AMD", "META - Meta", "AMZN - Amazon", "MSFT - Microsoft", "GOOGL - Alphabet", "PLTR - Palantir", "COIN - Coinbase", "SMCI - Super Micro", "ARM - Arm Holdings", "AVGO - Broadcom", "MU - Micron", "INTC - Intel", "SOFI - SoFi", "MARA - Marathon", "BABA - Alibaba", "NIO - NIO"]
@@ -154,10 +161,9 @@ with t1:
         m2.metric("الدخول", f"${c['p']}")
         m3.metric("الهدف 1", f"${c['t1']}")
         m4.metric("الوقف", f"${c['stp']}")
-        bx.caption(f"🎯 هدف 2: ${c['t2']} | 💰 التكلفة ({qty}): ${round(c['p']*100*qty, 1)} | 📊 حجم: {c['vol']}")
-        bx.info(f"📋 للوصول في تطبيق سهم: ابحث عن **{c['t']}** ⬅️ اختر **Options** ⬅️ تاريخ **{c['exp']}** ⬅️ **{c['tr']} ${c['st']}**")
-        bx.code(c["t"], language=None)
-        bx.link_button(f"📲 فتح {c['t']} في تطبيق سهم", sahm_app_url(c["t"]), use_container_width=True)
+        bx.caption(f"🎯 هدف 2: ${c['t2']} | 💰 التكلفة ({qty}): ${round(c['p']*100*qty, 1)} | 📅 {c['exp']} ({c['dte']} يوم) | 📊 حجم: {c['vol']}")
+        bx.code(format_sahm_search(c["t"], c["exp"], c["tr"], c["st"]), language=None)
+        bx.link_button("📲 فتح تطبيق سهم", sahm_app_url(c["t"]), use_container_width=True)
 
 with t2:
     raw = st.text_input("📝 بيانات العقد (الرمز + التاريخ + النوع + السترايك + السعر):", placeholder="SPX 181226 C 6000 12.5")
@@ -184,6 +190,3 @@ with t2:
                 c3.metric("الهدف 2", f"${round(ep*1.60, 2)}")
                 c4.metric("الوقف", f"${round(ep*0.70, 2)}")
                 bx2.write(f"💰 **التكلفة ({qty} عقد):** `${round(ep*100*qty, 1)}` | **RSI:** `{res['rsi']}`")
-                bx2.info(f"📋 للوصول في تطبيق سهم: ابحث عن **{p['t']}** ⬅️ **Options** ⬅️ تاريخ **{p['exp'] or 'الأقرب'}** ⬅️ **{p['tr']} ${p['st']}**")
-                bx2.code(p["t"], language=None)
-                bx2.link_button(f"📲 فتح {p['t']} في تطبيق سهم", sahm_app_url(p["t"]), use_container_width=True)
