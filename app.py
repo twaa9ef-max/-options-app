@@ -4,13 +4,11 @@ import requests
 import re
 from datetime import datetime
 
-st.set_page_config(page_title="صائد الأوبشن - منصة سهم", page_icon="🟢", layout="centered", initial_sidebar_state="collapsed")
+st.set_page_config(page_title="صائد الأوبشن - تطبيق سهم", page_icon="🟢", layout="centered", initial_sidebar_state="collapsed")
 
-def sahm_urls(t):
-    c = "SPY" if t.upper() in ["SPX", "SPXW", "^GSPC"] else t.upper()
-    app_u = "sahm://quote/stock?symbol=" + c + ".US"
-    web_u = "/".join(["https:/", "https://sahmcapital.com", "quote", c + "-US"])
-    return app_u, web_u
+def sahm_app_url(t):
+    c = "SPX" if t.upper() in ["SPX", "SPXW", "^GSPC"] else t.upper()
+    return "sahm://quote/stock?symbol=" + c + ".US"
 
 @st.cache_data(ttl=86400)
 def get_stocks():
@@ -64,7 +62,7 @@ def scan_opts(data, d1, d2, mp, flt):
                         for _, r in df.iterrows():
                             win = min(95, 35 + (20 if data["tr"] == tp else 0) + (25 if r["rat"] >= 1.5 else 15) + (15 if r["spr"] <= 0.15 else 5))
                             ep = round(float(r["lastPrice"]), 2)
-                            out.append({"sym": r["contractSymbol"], "t": data["t"], "sp": data["p"], "tr": tp, "st": float(r["strike"]), "exp": exp, "dte": dte, "p": ep, "t1": round(ep * 1.30, 2), "t2": round(ep * 1.60, 2), "stp": round(ep * 0.70, 2), "vol": int(r["volume"]), "rat": float(r["rat"]), "win": int(win)})
+                            out.append({"t": data["t"], "sp": data["p"], "tr": tp, "st": float(r["strike"]), "exp": exp, "dte": dte, "p": ep, "t1": round(ep * 1.30, 2), "t2": round(ep * 1.60, 2), "stp": round(ep * 0.70, 2), "vol": int(r["volume"]), "rat": float(r["rat"]), "win": int(win)})
             except Exception:
                 continue
     return sorted(out, key=lambda x: (x["win"], x["vol"]), reverse=True)[:4]
@@ -116,7 +114,7 @@ def live_opt(t, exp, tr, st_val):
         pass
     return None
 
-st.title("🟢 صائد الأوبشن • منصة سهم")
+st.title("🟢 صائد الأوبشن • تطبيق سهم")
 stocks = get_stocks()
 
 with st.sidebar:
@@ -156,12 +154,10 @@ with t1:
         m2.metric("الدخول", f"${c['p']}")
         m3.metric("الهدف 1", f"${c['t1']}")
         m4.metric("الوقف", f"${c['stp']}")
-        bx.caption(f"🎯 هدف 2: ${c['t2']} | 💰 التكلفة ({qty}): ${round(c['p']*100*qty, 1)} | 📅 {c['exp']} ({c['dte']} يوم) | 📊 حجم: {c['vol']}")
-        bx.code(c["sym"], language=None)
-        u_app, u_web = sahm_urls(c["t"])
-        b1, b2 = bx.columns(2)
-        b1.link_button("📲 تطبيق سهم", u_app, use_container_width=True)
-        b2.link_button("🌐 موقع سهم", u_web, use_container_width=True)
+        bx.caption(f"🎯 هدف 2: ${c['t2']} | 💰 التكلفة ({qty}): ${round(c['p']*100*qty, 1)} | 📊 حجم: {c['vol']}")
+        bx.info(f"📋 للوصول في تطبيق سهم: ابحث عن **{c['t']}** ⬅️ اختر **Options** ⬅️ تاريخ **{c['exp']}** ⬅️ **{c['tr']} ${c['st']}**")
+        bx.code(c["t"], language=None)
+        bx.link_button(f"📲 فتح {c['t']} في تطبيق سهم", sahm_app_url(c["t"]), use_container_width=True)
 
 with t2:
     raw = st.text_input("📝 بيانات العقد (الرمز + التاريخ + النوع + السترايك + السعر):", placeholder="SPX 181226 C 6000 12.5")
@@ -187,6 +183,7 @@ with t2:
                 c2.metric("الهدف 1", f"${round(ep*1.30, 2)}")
                 c3.metric("الهدف 2", f"${round(ep*1.60, 2)}")
                 c4.metric("الوقف", f"${round(ep*0.70, 2)}")
-                bx2.write(f"💰 **التكلفة ({qty} عقد):** `${round(ep*100*qty, 1)}` | 📅 **الانتهاء:** `{p['exp'] or 'الأقرب'}` | **RSI:** `{res['rsi']}`")
-                u_app2, u_web2 = sahm_urls(p["t"])
-                b1, b2 = bx2.columns(2)
+                bx2.write(f"💰 **التكلفة ({qty} عقد):** `${round(ep*100*qty, 1)}` | **RSI:** `{res['rsi']}`")
+                bx2.info(f"📋 للوصول في تطبيق سهم: ابحث عن **{p['t']}** ⬅️ **Options** ⬅️ تاريخ **{p['exp'] or 'الأقرب'}** ⬅️ **{p['tr']} ${p['st']}**")
+                bx2.code(p["t"], language=None)
+                bx2.link_button(f"📲 فتح {p['t']} في تطبيق سهم", sahm_app_url(p["t"]), use_container_width=True)
