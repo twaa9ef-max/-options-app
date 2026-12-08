@@ -4,7 +4,7 @@ import requests
 import re
 from datetime import datetime
 
-st.set_page_config(page_title="صائد الأوبشن - سهم برو", page_icon="🟢", layout="centered", initial_sidebar_state="collapsed")
+st.set_page_config(page_title="صائد الأوبشن - منصة سهم", page_icon="🟢", layout="centered", initial_sidebar_state="collapsed")
 
 @st.cache_data(ttl=86400)
 def get_stocks():
@@ -60,7 +60,7 @@ def scan_best_contracts(data, d1, d2, mp, opt_filter):
                             spr_score = 15 if r["spr"] <= 0.15 else 5
                             win = min(95, 35 + trend_bonus + liq_score + spr_score)
                             ep = round(float(r["lastPrice"]), 2)
-                            out.append({"sym": r["contractSymbol"], "t": data["t"], "tr": tp, "st": float(r["strike"]), "exp": exp, "dte": dte, "p": ep, "tgt": round(ep * 1.35, 2), "stp": round(ep * 0.70, 2), "vol": int(r["volume"]), "rat": float(r["rat"]), "win": int(win)})
+                            out.append({"sym": r["contractSymbol"], "t": data["t"], "sp": data["p"], "tr": tp, "st": float(r["strike"]), "exp": exp, "dte": dte, "p": ep, "tgt": round(ep * 1.35, 2), "stp": round(ep * 0.70, 2), "vol": int(r["volume"]), "rat": float(r["rat"]), "win": int(win)})
             except Exception:
                 continue
     return sorted(out, key=lambda x: (x["win"], x["vol"]), reverse=True)[:4]
@@ -111,7 +111,7 @@ def live_opt(t, exp, tr, st_val):
         pass
     return None
 
-st.title("🟢 صائد الأوبشن • سهم برو")
+st.title("🟢 صائد الأوبشن • منصة سهم")
 stocks = get_stocks()
 
 with st.sidebar:
@@ -141,7 +141,7 @@ with t1:
         st.cache_data.clear()
         st.rerun()
 
-    st.subheader("🎯 أفضل فرص العقود (CALL / PUT)")
+    st.subheader("🎯 أفضل فرص العقود (منصة سهم)")
     contracts = st.session_state.get("cl")
     if contracts is None:
         st.info("👆 اضغط على زر (ابدأ فحص السوق) لعرض أفضل فرص الكول والبوت.")
@@ -149,14 +149,18 @@ with t1:
         st.warning("لم يتم العثور على عقود ضمن نطاق السعر والأيام المحدد في القائمة الجانبية.")
     for c in (contracts or []):
         bx = st.container(border=True)
-        bx.subheader(f"{'🟢 CALL' if c['tr']=='CALL' else '🔴 PUT'} | {c['t']} ${c['st']}")
-        bx.success(f"نسبة النجاح: {c['win']}% • الحجم: {c['vol']} • السيولة: {c['rat']}x")
-        m1, m2, m3 = bx.columns(3)
-        m1.metric("سعر العقد", f"${c['p']}", f"التكلفة: ${round(c['p']*100, 1)}")
-        m2.metric("الهدف (+35%)", f"${c['tgt']}")
-        m3.metric("الوقف (-30%)", f"${c['stp']}")
-        bx.write(f"📅 الانتهاء: {c['exp']} ({c['dte']} يوم)")
+        if c["tr"] == "CALL":
+            bx.success(f"🟢 CALL | {c['t']} (${c['sp']}) — سترايك ${c['st']}")
+        else:
+            bx.error(f"🔴 PUT | {c['t']} (${c['sp']}) — سترايك ${c['st']}")
+        m1, m2, m3, m4 = bx.columns(4)
+        m1.metric("نسبة النجاح", f"{c['win']}%")
+        m2.metric("سعر العقد", f"${c['p']}")
+        m3.metric("الهدف", f"${c['tgt']}")
+        m4.metric("الوقف", f"${c['stp']}")
+        bx.caption(f"💰 التكلفة في سهم: ${round(c['p']*100, 1)} | 📅 الانتهاء: {c['exp']} ({c['dte']} يوم) | 📊 الحجم: {c['vol']} | 🔥 السيولة: {c['rat']}x")
         bx.code(c["sym"], language=None)
+        bx.link_button(f"📲 فتح {c['t']} في منصة سهم", "https://sahmcapital.com" + c["t"] + ".US", use_container_width=True)
 
 with t2:
     st.subheader("🔬 كشف العقد الخارجي (خانة واحدة)")
@@ -173,10 +177,18 @@ with t2:
                 ep = p["p"] if p["p"] else (live_opt(p["t"], p["exp"], p["tr"], p["st"]) or 2.50)
                 ok = (res["tr"] == p["tr"])
                 prb = 82 if ok else 52
-                st.info(f"📌 {p['t']} | {p['tr']} | سترايك ${p['st']} | التاريخ {p['exp'] or 'الأقرب'}")
-                st.success(f"✅ نسبة النجاح: {prb}% (متوافق مع اتجاه السهم)") if ok else st.warning(f"⚠️ نسبة النجاح: {prb}% (اتجاه السهم {res['tr']} يعاكس العقد)")
-                c1, c2, c3 = st.columns(3)
-                c1.metric("سعر العقد", f"${ep}", f"التكلفة: ${round(ep*100, 1)}")
-                c2.metric("الهدف (+35%)", f"${round(ep*1.35, 2)}")
-                c3.metric("الوقف (-30%)", f"${round(ep*0.70, 2)}")
-                st.write(f"سعر {p['t']} الحالي: ${res['p']} | الاتجاه العام: {res['tr']} | RSI: {res['rsi']}")
+                bx2 = st.container(border=True)
+                if p["tr"] == "CALL":
+                    bx2.success(f"🟢 عقد CALL | {p['t']} (${res['p']}) — سترايك ${p['st']}")
+                else:
+                    bx2.error(f"🔴 عقد PUT | {p['t']} (${res['p']}) — سترايك ${p['st']}")
+                if ok:
+                    bx2.info(f"✅ نسبة النجاح: {prb}% — العقد متوافق مع اتجاه السهم ({res['tr']})")
+                else:
+                    bx2.warning(f"⚠️ نسبة النجاح: {prb}% — تنبيه: اتجاه السهم الحالي ({res['tr']}) يعاكس العقد")
+                c1, c2, c3, c4 = bx2.columns(4)
+                c1.metric("سعر العقد", f"${ep}")
+                c2.metric("التكلفة", f"${round(ep*100, 1)}")
+                c3.metric("الهدف (+35%)", f"${round(ep*1.35, 2)}")
+                c4.metric("الوقف (-30%)", f"${round(ep*0.70, 2)}")
+                bx2.caption(f"📅 تاريخ الانتهاء: {p['exp'] or 'الأقرب'} | مؤشر RSI: {res['rsi']}")
